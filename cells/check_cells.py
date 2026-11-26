@@ -1104,6 +1104,70 @@ def check_depravity(path, blob, syms, lst):
           % (esi_lines, rsi_mem, D.HOLD_MIN, ', '.join(DEPRAVITY_K)))
 
 
+def check_famine(path, blob, syms, lst):
+    """Famine (plans/famine-cell/requirements.md, Rank 1 boxed-interior economy bundle): generated source;
+    Misfortune v2's arm_tbl variant (Rank 1a: 17-insn first bite, check_arm_tbl) with Rank 1b (the Cap B
+    miss-path dummy padding `times 25 xor r11d, r11d` spliced out; `cap_hit:`'s 80-instruction pull/lift
+    padding `times 31 xor r11d, r11d` untouched) and Rank 1c (`fallback:` donor floor `cmp esi, 47`, not
+    Scourge's/Misfortune v2's default 16); aligned SSE constants, table bytes, slot-50 never armed, 0x67 on
+    every esi-indexed operand, no rsi-indexed memory operand."""
+    import gen_famine as F
+    import gen_misfortune as M
+    import gen_misfortune2 as G2
+    src = open(path).read()
+    if src != F.generate():
+        fail('famine.asm differs from gen_famine.generate()')
+    for k in MISFORTUNE_K:
+        if syms[k] % 16:
+            fail('famine %s at 0x%x is not 16-byte aligned' % (k, syms[k]))
+    if src.count('times 25 xor\t\tr11d, r11d') != 0:
+        fail('famine: Cap B miss-path dummy padding is still present (`times 25 xor r11d, r11d`)')
+    if src.count('times 31 xor\t\tr11d, r11d') != 1:
+        fail('famine: cap_hit 80-instruction pull/lift padding is missing or duplicated')
+    if src.count('fallback:\n\tcmp\t\tesi, 47\n') != 1:
+        fail('famine: fallback: donor floor is not exactly one `cmp esi, 47`')
+    if 'cmp\t\tesi, 16\n' in src:
+        fail('famine: the Scourge / Misfortune v2 donor floor `cmp esi, 16` is still present')
+    if '\ndir_tbl:\tdb' in src:
+        fail('famine: dead dir_tbl: table leftover present (US-1 forbids dead row_tbl/dir_tbl tables)')
+
+    def tb(name, n):
+        o = syms[name] - CODE_BASE
+        return blob[o:o + n]
+    want = {'k16_tbl': bytes(M.k_of(te) * 16 for te in range(256)),
+            'arm_tbl': b''.join(struct.pack('<Q', syms['arm_' + n.lower()]) for n in G2.ARM_STUBS),
+            'c2e_tbl': b''.join(struct.pack('<H', 0x8000 if c == 2 else 0) for c in range(256)),
+            'c2z_tbl': b''.join(struct.pack('<H', 0x8000 if c == 0 else 0) for c in range(256)),
+            'ring_e': bytes(M.ring_e(m) for m in range(1024)), 'ring_z': bytes(M.ring_z(m) for m in range(1024)),
+            'e6_tbl': bytes(M.e6_value(e) for e in range(256)), 'cap_tbl': bytes(M.cap_action(i) for i in range(256))}
+    for d, n in enumerate(('en_up', 'en_right', 'en_down', 'en_left')):
+        want[n] = bytes(M.en_value(d, e) for e in range(256))
+    for tname, w in want.items():
+        if tb(tname, len(w)) != w:
+            fail('famine %s bytes differ from the generator' % tname)
+    check_arm_tbl(blob, syms, lst, G2, M)
+    esi_lines = rsi_mem = 0
+    for line in open(lst):
+        parts = line.rstrip('\n').split(None, 3)
+        if len(parts) < 4:
+            continue
+        code = parts[3].split(';', 1)[0]
+        m = re.search(r'\[([^\]]*)\]', code)
+        if not m:
+            continue
+        ops = m.group(1).lower()
+        if re.search(r'\besi\b', ops):
+            esi_lines += 1
+            if not parts[2].upper().startswith('67'):
+                fail('famine: esi-indexed operand without the 0x67 prefix: %r' % line.strip())
+        if re.search(r'\brsi\b', ops) and not code.strip().lower().startswith('lea'):
+            rsi_mem += 1
+            fail('famine: rsi-indexed memory operand: %r' % line.strip())
+    print('  esi-indexed memory operands: %d, all with 0x67; rsi-indexed: %d; arm_tbl 17-insn first bite; '
+          'Cap B miss 48 (no padding); cap_hit pull/lift 80; fallback: cmp esi, 47'
+          % (esi_lines, rsi_mem))
+
+
 def _dep_open_view(rng):
     """No enemy anywhere in the 5x5, at least one empty neighbour, friends around: the settled dir-open path."""
     while True:
@@ -1234,6 +1298,97 @@ def diff_depravity(blob, n_per=400, seed=20261114, out=None):
     lines.append('  min count per path: ' + ', '.join('%s %d' % kv for kv in sorted(minn.items())))
     lines.append('  max count per path: ' + ', '.join('%s %d' % kv for kv in sorted(maxn.items())))
     print('\n'.join(lines[-2:]))
+    if out:
+        with open(out, 'w', newline='\n') as f:
+            f.write('cases %d mismatches %d\n%s\n' % (n, mism, '\n'.join(lines)))
+    return n, mism
+
+
+def diff_famine(blob, n_per=400, seed=20261126, out=None):
+    """Famine vs sim/cells_ref.make_famine(): energies 0..50 x random 64-byte memory x view kinds (bite, boxed,
+    open, any), chains on the memory an arming left, an exhaustive arm_tbl sweep (every direction x te 0..255 x
+    4 representative energies, reusing the misfortune2_armtbl sweep shape) and a deep-interior fallback sweep
+    (every boxed ring/edge pattern x energy, crossing the 6 <= e < 47 / e >= 47 donor floor and the cap B hold /
+    lift floors).  Compares action, instruction count and memory bytes 0..63 after the call; registers and
+    xmm0..15 are zero at entry, as on the site."""
+    import random
+    import collections
+    import cells_ref
+    pol = cells_ref.make_famine()
+    r = Runner(blob)
+    rng = random.Random(seed)
+    n = mism = 0
+    paths = collections.Counter()
+    maxn = collections.Counter()
+
+    def one(cells, ens, tick, pos, energy, mem, label):
+        nonlocal n, mism
+        v = V()
+        v.cells, v.energy, v.tick, v.energies = cells, energy, tick, ens
+        v.x, v.y, v.w, v.h = pos[0], pos[1], 64, 64
+        mref = bytearray(mem)
+        want = pol(v, mref)[:2]
+        got = r.call(view_bytes(tick, energy, cells, ens, (pos[0], pos[1], 64, 64)), energy, mem=bytes(mem),
+                     reset_all=True)
+        gmem = bytes(r.uc.mem_read(CELLMEM_BASE, 64))
+        n += 1
+        if got != want or gmem != bytes(mref):
+            mism += 1
+            if mism <= 10:
+                fail('famine diff %s e=%d cells=%s ens=%s tick=%d mem=%s: asm %s %s ref %s %s'
+                     % (label, energy, cells, ens, tick, bytes(mem).hex(), got, gmem.hex(), want, bytes(mref).hex()))
+        kind = ('armed' if want[1] == 2 else 'arm' if want[1] == 17 and want[0] >> 4 == 3 else
+                'cap rule' if want[1] == 80 else label)
+        paths[(kind, want[1])] += 1
+        maxn[kind] = max(maxn[kind], want[1])
+        return gmem, want
+
+    for energy in range(51):
+        for j in range(n_per):
+            kind = ('bite', 'boxed', 'open', 'any')[j % 4]
+            cells, ens, tick, pos = _mis_view(rng, kind, energy)
+            mem = _mis_mem(rng, energy, pos)
+            gmem, want = one(cells, ens, tick, pos, energy, mem, kind)
+            if want[1] == 17 and mem[13 + energy] == 0:            # armed: play the next tick on its memory
+                e1 = max(0, min(50, energy + rng.randint(-4, 11)))
+                c2, en2, t2, p2 = _mis_view(rng, rng.choice(('bite', 'boxed', 'open', 'any')), e1)
+                one(c2, en2, t2, p2, e1, bytearray(gmem), 'chain')
+    for d in range(4):                                      # arm sweep: every direction x te 0..255 x 4 energies
+        for te in range(256):
+            for energy in (0, 7, 25, 50):
+                cells, ens = [0] * 25, [0] * 25
+                cells[12] = 1
+                cells[(7, 13, 17, 11)[d]] = 2
+                ens[(7, 13, 17, 11)[d]] = te
+                ens[12] = energy
+                mem = bytearray(rng.getrandbits(8) for _ in range(64))
+                mem[13 + energy] = 0
+                one(cells, ens, 500, (30, 31), energy, mem, 'arm sweep')
+    # deep-interior fallback sweep: every boxed ring/edge pattern x energy, crossing the e < 47 / e >= 47 floor
+    ring = (2, 6, 8, 10, 14, 16, 18, 22)
+    edge_pats = (((1, 48), (1, 47), (1, 46), (1, 50)), ((1, 47), (1, 47), (1, 47), (1, 47)),
+                 ((1, 50), (1, 48), (1, 20), (1, 49)), ((3, 0), (1, 46), (3, 0), (1, 48)),
+                 ((1, 46), (1, 46), (1, 30), (1, 46)))
+    for code in itertools.product((0, 1, 2), repeat=8):
+        for k, pat in enumerate(edge_pats):
+            energy = (5, 6, 30, 46, 47, 48, 50)[(sum(code) + k) % 7]
+            cells, ens = [1] * 25, [0] * 25
+            for i, c in zip(ring, code):
+                cells[i] = c
+            for i in range(25):
+                ens[i] = 25 if cells[i] in (1, 2) else 0
+            for i, (t, e) in zip((7, 13, 17, 11), pat):
+                cells[i], ens[i] = t, e
+            ens[12] = energy
+            mem = bytearray(64)
+            mem[8] = (sum(code) * 7 + k) % 51
+            one(cells, ens, 500, (30, 31), energy, mem, 'sweep')
+    print('  famine unicorn diff: %d cases, %d mismatches (action, count, memory 0..63)' % (n, mism))
+    lines = ['  path (by the reference) / instruction count: cases']
+    for (k, c), m in sorted(paths.items()):
+        lines.append('    %-6s %3d: %d' % (k, c, m))
+    lines.append('  longest count per path: ' + ', '.join('%s %d' % kv for kv in sorted(maxn.items())))
+    print('\n'.join(lines))
     if out:
         with open(out, 'w', newline='\n') as f:
             f.write('cases %d mismatches %d\n%s\n' % (n, mism, '\n'.join(lines)))
@@ -1441,6 +1596,12 @@ def main():
                 odir = os.path.join(ROOT, 'sim', 'out', 'depravity', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_depravity(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
+        elif name == 'famine':
+            check_famine(p, blob, syms, lst)
+            if have_uc:
+                odir = os.path.join(ROOT, 'sim', 'out', 'famine', 'asm')     # git-ignored
+                os.makedirs(odir, exist_ok=True)
+                diff_famine(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
         elif name == 'dogma':
             import test_dogma
             test_dogma.check_dogma(p, blob, syms, lst)
