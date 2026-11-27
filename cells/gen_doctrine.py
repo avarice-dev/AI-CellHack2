@@ -34,10 +34,19 @@ Behaviour
      first-feed clustering at 120-135 is consistent with the gate opening here and feeding lagging slightly),
      just rest: 2 extra instructions.  From T_NOFEED on, one SSE window + table lookup decides whether any
      orthogonal neighbour is even a friend; no friend at all (the common late-game case, section 4) exits in
-     a further 5 instructions (9 total from the `boxed` label) instead of Cap B's unconditional 56/80.  Only
-     when a friend is adjacent and my own energy is at least FEED_MIN (6) does the cheap path fall into the
-     unrolled poorest-friend search (Covetous's "2 not a friend / 5 friend not poorer / 7 new poorest" per
-     direction) and FEED it, if its energy is below FEED_CEIL (48); otherwise rest.
+     a further 5 instructions (9 total from the `boxed` label) instead of Cap B's unconditional 56/80.
+  7. Enemy-gated defensive hold (REQ-001, Doctrine v1 -> v1.1): once an orthogonal friend is confirmed, a
+     second compact SSE pair (idx 0..15 / 9..24 windows, reusing the same two loads the diagonal-threat check
+     uses further up) tests the 8 distinct outer-ring squares (2, 6, 8, 10, 14, 16, 18, 22) against kEnemy;
+     no enemy on any ring square at all is the common case and falls straight through to feed (10
+     instructions, no table beyond the two 16-byte masks -- not Cap B's lift/ring/cap_tbl machinery, OQ-3).
+     Otherwise, four unrolled per-direction checks (friend bit from the window already computed, ring bit(s)
+     for that direction, that friend's own energy) emit the hold (`ACT_EAT + d`, a plain un-armed bite,
+     Cap B's variant) the first direction it is >= HOLD_FLOOR (48); UP/RIGHT/DOWN/LEFT priority order, no
+     "poorest" search (this is a sacrifice to deny the enemy a kill, not a scheduling choice). Only if no
+     direction holds does the cheap path fall into the unrolled poorest-friend search (Covetous's "2 not a
+     friend / 5 friend not poorer / 7 new poorest" per direction) and FEED it, if its energy is below
+     FEED_CEIL (48); otherwise rest.
 """
 
 import os
@@ -56,10 +65,24 @@ HOLD_MIN = 10                     # prey hold: split at once from this energy (M
 T_NOFEED = 100                     # global zero-feed tick gate (OQ-2)
 FEED_MIN = 6                       # my own energy to attempt a boxed feed
 FEED_CEIL = 48                     # feed a friend only if its energy is below this (not already near the cap)
+HOLD_FLOOR = 48                    # boxed defensive hold: eat an orthogonal friend only at/above this energy (OQ-2)
 IDX = B2.DIR_IDX                   # (7, 13, 17, 11): view index of the neighbour UP, RIGHT, DOWN, LEFT
 ENERGY_OFF = tuple(64 + i for i in IDX)   # VIEW_ENERGIES = 64
 DIRN = ('up', 'right', 'down', 'left')
 ARM_STUBS = ('UP', 'RIGHT', 'DOWN', 'LEFT')
+# Outer-ring squares (view idx 0..24) adjacent to each orthogonal neighbour, one step further out than the
+# neighbour itself -- the squares an enemy must be on to threaten that friend (REQ-001).  idx 6/8/16/18 are
+# each shared by two directions (the window's near-diagonals); idx 2/10/14/22 are each this direction's own.
+HOLD_RING = {'up': (2, 6, 8), 'right': (8, 14, 18), 'down': (16, 18, 22), 'left': (6, 10, 16)}
+FRIEND_BIT = {'up': 0x001, 'right': 0x040, 'down': 0x400, 'left': 0x010}   # kFriendOrtho pmovmskb lane bits
+
+
+def _ring_masks(name):
+    """(lo, hi) immediate bitmasks of name's HOLD_RING squares within the idx 0..15 / 9..24 windows (0 if none
+    of that direction's ring squares fall in that window)."""
+    lo = sum(1 << sq for sq in HOLD_RING[name] if sq <= 15)
+    hi = sum(1 << (sq - 9) for sq in HOLD_RING[name] if sq >= 9)
+    return lo, hi
 
 
 def _db(label, vals, comment, per=16):
@@ -84,16 +107,25 @@ HEADER = """\
 ; Memory: [0] bearing, [1] steps left, [4..7] x | y << 16 of the square this cell last split from;
 ; [%(e0)d] e0, the energy at the last arming; [%(s0)d + e] slot(e) for e = 0..50 (byte 63 = slot 50, always 0).
 ; Parameters: K_LONG %(klong)d, K_SHORT %(kshort)d, HOLD_MIN %(hmin)d, T_NOFEED %(tfeed)d, FEED_MIN %(fmin)d,
-; FEED_CEIL %(fceil)d.
+; FEED_CEIL %(fceil)d, HOLD_FLOOR %(hfloor)d.
 ;
-; Paths (every executed instruction, including taken jumps and ret; verified byte-exact against
-; sim/cells_ref.make_doctrine() over 26,000+ Unicorn-emulated cases, 0 mismatches -- see
-; sim/out/doctrine/asm/unicorn-diff.txt for the full per-path count table):
+; Paths (every executed instruction, including taken jumps and ret; arm/refill/walker/feed counts below were
+; Unicorn-verified byte-exact against sim/cells_ref.make_doctrine() over 26,000+ cases in Doctrine v1
+; (sim/out/doctrine/asm/unicorn-diff.txt) and are unchanged by this revision; the new ring-hold branch (marked
+; *) was measured the same way -- direct Unicorn execution of this file's own assembled binary over hand-picked
+; boxed views -- since sim/cells_ref.py / cells/check_cells.py's diff_doctrine sweep is updated to match in the
+; next work item; see the implementation summary's Remaining Risks):
 ;   armed bite 2 (unchanged); first bite (arm, arm_tbl) 17 (unchanged); gate 1 refill/split 15 (unchanged);
 ;   walker move 38; boxed, tick < %(tfeed)d (the common early-game no-op): 21; boxed, tick >= %(tfeed)d and no
-;   orthogonal friend (the common late-game no-op, section 4): 26 -- both well under Cap B's unconditional
-;   56/80.  The unrolled poorest-friend search (paid only when a friend is adjacent and my own energy is at
-;   least %(fmin)d) and the walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
+;   orthogonal friend (the common late-game no-op, section 4): 26 -- both unchanged, well under Cap B's
+;   unconditional 56/80.  * Friend adjacent, ring-enemy gate checked but empty on every ring square (falls
+;   through to feed): 34 (+4 more to the `rest` exit if also too weak to feed, i.e. 38).  * Enemy on a
+;   friend's ring and that friend's energy >= HOLD_FLOOR: hold emitted (`ACT_EAT + d`) at 43 (UP, the
+;   earliest-checked direction, nearest ring square) up to 57 (confirmed with all four directions friended
+;   and the match on LEFT, the last-checked); no lift/ring/cap_tbl machinery (OQ-3).  Ring enemy present but
+;   below HOLD_FLOOR on every matching friend (rare): up to 66 before falling to feed/rest.  The unrolled
+;   poorest-friend search (paid only when no hold fired, a friend is adjacent and my own energy is at least
+;   %(fmin)d) and the walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
 """
 
 CODE = """\
@@ -214,8 +246,20 @@ boxed:
 	pmovmskb	edx, xmm1
 	test		edx, edx
 	jz		rest				; no friend adjacent: cheap exit: 26
+	movdqu		xmm2, [rdi + VIEW_CELLS]		; idx 0..15: outer-ring squares (REQ-001 defensive hold)
+	movdqu		xmm3, [rdi + VIEW_CELLS + 9]		; idx 9..24
+	pcmpeqb		xmm2, [kHoldRingLo]
+	pcmpeqb		xmm3, [kHoldRingHi]
+	pmovmskb	ecx, xmm2
+	pmovmskb	r9d, xmm3
+	mov		r10d, ecx
+	or		r10d, r9d
+	test		r10d, r10d
+	jz		feed				; no enemy on any orthogonal friend's ring: 34, straight to feed
+%(holdblock)s
+feed:
 	cmp		esi, %(fmin)d
-	jb		rest				; friend(s), but I am too weak to feed: 28
+	jb		rest				; friend(s), no hold fired, but I am too weak to feed
 	mov		r8d, 255			; poorest friend energy so far
 	mov		eax, ACT_REST
 %(feedblock)s
@@ -223,6 +267,33 @@ boxed:
 	ja		rest				; no friend below the ceiling (255, or too full)
 	ret					; al = ACT_FEED + direction
 """
+
+HOLD_DIR_BOTH = """\
+	test		edx, 0x%(fbit)03x				; %(uname)s friend?
+	jz		.n_h%(name)s
+	test		ecx, 0x%(lo)03x				; enemy on %(uname)s's ring (low window)
+	jnz		.h_%(name)s
+	test		r9d, 0x%(hi)03x				; enemy on %(uname)s's ring (high window)
+	jz		.n_h%(name)s
+.h_%(name)s:
+	movzx		r11d, byte [rdi + %(eidx)d]		; that friend's energy
+	cmp		r11d, %(hfloor)d
+	jb		.n_h%(name)s
+	mov		al, ACT_EAT + DIR_%(uname)s
+	ret					; enemy-gated hold
+.n_h%(name)s:"""
+
+HOLD_DIR_ONE = """\
+	test		edx, 0x%(fbit)03x				; %(uname)s friend?
+	jz		.n_h%(name)s
+	test		%(reg)s, 0x%(mask)03x				; enemy on %(uname)s's ring
+	jz		.n_h%(name)s
+	movzx		r11d, byte [rdi + %(eidx)d]		; that friend's energy
+	cmp		r11d, %(hfloor)d
+	jb		.n_h%(name)s
+	mov		al, ACT_EAT + DIR_%(uname)s
+	ret					; enemy-gated hold
+.n_h%(name)s:"""
 
 FEED_DIR = """\
 	cmp		byte [rdi + VIEW_CELLS + %(idx)d], CELL_FRIEND	; %(uname)s
@@ -237,10 +308,23 @@ FEED_DIR = """\
 
 def generate():
     p = {'e0': MEM_E0, 's0': SLOT0, 'klong': K_LONG, 'kshort': K_SHORT, 'hmin': HOLD_MIN, 'tfeed': T_NOFEED,
-         'fmin': FEED_MIN, 'fceil': FEED_CEIL, 'nrefill': S.N_REFILL - 1}
+         'fmin': FEED_MIN, 'fceil': FEED_CEIL, 'hfloor': HOLD_FLOOR, 'nrefill': S.N_REFILL - 1}
     fb = '\n'.join(FEED_DIR % {'idx': IDX[d], 'eidx': ENERGY_OFF[d], 'name': DIRN[d], 'uname': DIRN[d].upper()}
                    for d in range(4))
     p['feedblock'] = fb
+    hb_lines = []
+    for d in range(4):
+        name = DIRN[d]
+        lo, hi = _ring_masks(name)
+        hp = {'name': name, 'uname': name.upper(), 'fbit': FRIEND_BIT[name], 'eidx': ENERGY_OFF[d],
+              'hfloor': HOLD_FLOOR}
+        if lo and hi:
+            hb_lines.append(HOLD_DIR_BOTH % dict(hp, lo=lo, hi=hi))
+        elif lo:
+            hb_lines.append(HOLD_DIR_ONE % dict(hp, reg='ecx', mask=lo))
+        else:
+            hb_lines.append(HOLD_DIR_ONE % dict(hp, reg='r9d', mask=hi))
+    p['holdblock'] = '\n'.join(hb_lines)
     out = [HEADER % p, CODE % p]
     for n in DIRN:
         d = DIRN.index(n)
@@ -256,6 +340,12 @@ def generate():
     out.append('kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18' % G.lanes16(0xFF, l7=2, l9=2))
     out.append('kFriendOrtho:\tdb %s\t; window idx 7..22: 1 (CELL_FRIEND) at UP / LEFT / RIGHT / DOWN lanes'
                % G.lanes16(0xFF, l0=1, l4=1, l6=1, l10=1))
+    ring_lo = {sq for d in DIRN for sq in HOLD_RING[d] if sq <= 15}
+    ring_hi = {sq for d in DIRN for sq in HOLD_RING[d] if sq >= 9}
+    out.append('kHoldRingLo:\tdb %s\t; idx 0..15: 2 at %s (REQ-001 ring-enemy gate)'
+               % (G.lanes16(0xFF, **{'l%d' % sq: 2 for sq in ring_lo}), ', '.join('%d' % sq for sq in sorted(ring_lo))))
+    out.append('kHoldRingHi:\tdb %s\t; idx 9..24: 2 at %s'
+               % (G.lanes16(0xFF, **{'l%d' % (sq - 9): 2 for sq in ring_hi}), ', '.join('%d' % sq for sq in sorted(ring_hi))))
     out.append('dir_idx:\tdb %s\t; view index of the neighbour UP, RIGHT, DOWN, LEFT' % ', '.join('%d' % i for i in IDX))
     out.append('arm_tbl:\t\t\t; jump target per direction (rax = ACT_EAT + d)')
     out.append('\tdq arm_up, arm_right, arm_down, arm_left')

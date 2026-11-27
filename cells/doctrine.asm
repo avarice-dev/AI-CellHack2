@@ -12,16 +12,25 @@
 ; Memory: [0] bearing, [1] steps left, [4..7] x | y << 16 of the square this cell last split from;
 ; [8] e0, the energy at the last arming; [13 + e] slot(e) for e = 0..50 (byte 63 = slot 50, always 0).
 ; Parameters: K_LONG 8, K_SHORT 2, HOLD_MIN 10, T_NOFEED 100, FEED_MIN 6,
-; FEED_CEIL 48.
+; FEED_CEIL 48, HOLD_FLOOR 48.
 ;
-; Paths (every executed instruction, including taken jumps and ret; verified byte-exact against
-; sim/cells_ref.make_doctrine() over 26,000+ Unicorn-emulated cases, 0 mismatches -- see
-; sim/out/doctrine/asm/unicorn-diff.txt for the full per-path count table):
+; Paths (every executed instruction, including taken jumps and ret; arm/refill/walker/feed counts below were
+; Unicorn-verified byte-exact against sim/cells_ref.make_doctrine() over 26,000+ cases in Doctrine v1
+; (sim/out/doctrine/asm/unicorn-diff.txt) and are unchanged by this revision; the new ring-hold branch (marked
+; *) was measured the same way -- direct Unicorn execution of this file's own assembled binary over hand-picked
+; boxed views -- since sim/cells_ref.py / cells/check_cells.py's diff_doctrine sweep is updated to match in the
+; next work item; see the implementation summary's Remaining Risks):
 ;   armed bite 2 (unchanged); first bite (arm, arm_tbl) 17 (unchanged); gate 1 refill/split 15 (unchanged);
 ;   walker move 38; boxed, tick < 100 (the common early-game no-op): 21; boxed, tick >= 100 and no
-;   orthogonal friend (the common late-game no-op, section 4): 26 -- both well under Cap B's unconditional
-;   56/80.  The unrolled poorest-friend search (paid only when a friend is adjacent and my own energy is at
-;   least 6) and the walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
+;   orthogonal friend (the common late-game no-op, section 4): 26 -- both unchanged, well under Cap B's
+;   unconditional 56/80.  * Friend adjacent, ring-enemy gate checked but empty on every ring square (falls
+;   through to feed): 34 (+4 more to the `rest` exit if also too weak to feed, i.e. 38).  * Enemy on a
+;   friend's ring and that friend's energy >= HOLD_FLOOR: hold emitted (`ACT_EAT + d`) at 43 (UP, the
+;   earliest-checked direction, nearest ring square) up to 57 (confirmed with all four directions friended
+;   and the match on LEFT, the last-checked); no lift/ring/cap_tbl machinery (OQ-3).  Ring enemy present but
+;   below HOLD_FLOOR on every matching friend (rare): up to 66 before falling to feed/rest.  The unrolled
+;   poorest-friend search (paid only when no hold fired, a friend is adjacent and my own energy is at least
+;   6) and the walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
 
 start:
 	or		al, [esi + CELLMEM_BASE + 13]	; rax = 0 at entry: al = slot(my energy)
@@ -160,8 +169,65 @@ boxed:
 	pmovmskb	edx, xmm1
 	test		edx, edx
 	jz		rest				; no friend adjacent: cheap exit: 26
+	movdqu		xmm2, [rdi + VIEW_CELLS]		; idx 0..15: outer-ring squares (REQ-001 defensive hold)
+	movdqu		xmm3, [rdi + VIEW_CELLS + 9]		; idx 9..24
+	pcmpeqb		xmm2, [kHoldRingLo]
+	pcmpeqb		xmm3, [kHoldRingHi]
+	pmovmskb	ecx, xmm2
+	pmovmskb	r9d, xmm3
+	mov		r10d, ecx
+	or		r10d, r9d
+	test		r10d, r10d
+	jz		feed				; no enemy on any orthogonal friend's ring: 34, straight to feed
+	test		edx, 0x001				; UP friend?
+	jz		.n_hup
+	test		ecx, 0x144				; enemy on UP's ring
+	jz		.n_hup
+	movzx		r11d, byte [rdi + 71]		; that friend's energy
+	cmp		r11d, 48
+	jb		.n_hup
+	mov		al, ACT_EAT + DIR_UP
+	ret					; enemy-gated hold
+.n_hup:
+	test		edx, 0x040				; RIGHT friend?
+	jz		.n_hright
+	test		ecx, 0x4100				; enemy on RIGHT's ring (low window)
+	jnz		.h_right
+	test		r9d, 0x220				; enemy on RIGHT's ring (high window)
+	jz		.n_hright
+.h_right:
+	movzx		r11d, byte [rdi + 77]		; that friend's energy
+	cmp		r11d, 48
+	jb		.n_hright
+	mov		al, ACT_EAT + DIR_RIGHT
+	ret					; enemy-gated hold
+.n_hright:
+	test		edx, 0x400				; DOWN friend?
+	jz		.n_hdown
+	test		r9d, 0x2280				; enemy on DOWN's ring
+	jz		.n_hdown
+	movzx		r11d, byte [rdi + 81]		; that friend's energy
+	cmp		r11d, 48
+	jb		.n_hdown
+	mov		al, ACT_EAT + DIR_DOWN
+	ret					; enemy-gated hold
+.n_hdown:
+	test		edx, 0x010				; LEFT friend?
+	jz		.n_hleft
+	test		ecx, 0x440				; enemy on LEFT's ring (low window)
+	jnz		.h_left
+	test		r9d, 0x082				; enemy on LEFT's ring (high window)
+	jz		.n_hleft
+.h_left:
+	movzx		r11d, byte [rdi + 75]		; that friend's energy
+	cmp		r11d, 48
+	jb		.n_hleft
+	mov		al, ACT_EAT + DIR_LEFT
+	ret					; enemy-gated hold
+.n_hleft:
+feed:
 	cmp		esi, 6
-	jb		rest				; friend(s), but I am too weak to feed: 28
+	jb		rest				; friend(s), no hold fired, but I am too weak to feed
 	mov		r8d, 255			; poorest friend energy so far
 	mov		eax, ACT_REST
 	cmp		byte [rdi + VIEW_CELLS + 7], CELL_FRIEND	; UP
@@ -208,6 +274,8 @@ kRefill:	db 0x02, 0x00, 0x02, 0xff, 0x02, 0x00, 0xff, 0x00, 0x02, 0xff, 0x02, 0x
 kNearLo:	db 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff	; idx 0..15: 2 at 6 and 8
 kNearHi:	db 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff	; idx 9..24: 2 at 16 and 18
 kFriendOrtho:	db 0x01, 0xff, 0xff, 0xff, 0x01, 0xff, 0x01, 0xff, 0xff, 0xff, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff	; window idx 7..22: 1 (CELL_FRIEND) at UP / LEFT / RIGHT / DOWN lanes
+kHoldRingLo:	db 0xff, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff	; idx 0..15: 2 at 2, 6, 8, 10, 14 (REQ-001 ring-enemy gate)
+kHoldRingHi:	db 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0xff	; idx 9..24: 2 at 10, 14, 16, 18, 22
 dir_idx:	db 7, 13, 17, 11	; view index of the neighbour UP, RIGHT, DOWN, LEFT
 arm_tbl:			; jump target per direction (rax = ACT_EAT + d)
 	dq arm_up, arm_right, arm_down, arm_left
