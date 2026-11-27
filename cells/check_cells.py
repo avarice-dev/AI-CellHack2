@@ -255,10 +255,11 @@ class Runner(object):
         return uc.reg_read(X.UC_X86_REG_RAX) & 0xFF, self.n
 
 
-def view_bytes(tick, energy, cells, energies=None, xywh=None):
+def view_bytes(tick, energy, cells, energies=None, xywh=None, rand=0):
     b = bytearray(128)
     struct.pack_into('<I', b, 0, tick)
     b[4] = energy
+    b[6] = rand & 0xFF
     if xywh is not None:
         struct.pack_into('<4H', b, 8, *xywh)
     b[32:57] = bytes(cells)
@@ -1395,6 +1396,233 @@ def diff_famine(blob, n_per=400, seed=20261126, out=None):
     return n, mism
 
 
+DOCTRINE_K = ('kEnemy', 'kRefill', 'kNearLo', 'kNearHi', 'kFriendOrtho')
+DOCTRINE_DEAD = ('kRingE1', 'kRingE2', 'kRingZ1', 'kRingZ2', 'ring_e', 'ring_z', 'cap_tbl', 'c2e_tbl', 'c2z_tbl',
+                  'en_up', 'en_right', 'en_down', 'en_left', 'e6_tbl', 'dir_tbl', 'row_tbl')
+
+
+def check_doctrine(path, blob, syms, lst):
+    """Doctrine (plans/doctrine-cell/benchmark-report.md section 5): generated source, written fresh rather than
+    spliced from gen_misfortune2 (US-1: no dead Cap B tables -- none of DOCTRINE_DEAD may be defined), aligned
+    SSE constants, table bytes (k16_tbl / pat1_tbl / arm_tbl reused unchanged from the arm_tbl variant; bite_tbl
+    from gen_covetous; act_tbl / thr_tbl from gen_scourge), one FF 24 C5 arm jump, a global T_NOFEED tick gate
+    ahead of any FEED, no Cap B padding (`times 25/31 xor`), 0x67 on every esi-indexed operand, no rsi-indexed
+    memory operand."""
+    import gen_doctrine as D
+    import gen_misfortune as M
+    src = open(path).read()
+    if src != D.generate():
+        fail('doctrine.asm differs from gen_doctrine.generate()')
+    for k in DOCTRINE_K:
+        if syms[k] % 16:
+            fail('doctrine %s at 0x%x is not 16-byte aligned' % (k, syms[k]))
+    for name in DOCTRINE_DEAD:
+        if ('\n%s:' % name) in src:
+            fail('doctrine: dead Cap B / sequential-arm table leftover present: %r (US-1)' % name)
+    if src.count('times 25 xor\t\tr11d, r11d') or src.count('times 31 xor\t\tr11d, r11d'):
+        fail('doctrine: Cap B pull/miss padding present; Doctrine must not use the padded cap rule')
+    need = 'cmp\t\tdword [rdi + VIEW_TICK], %d\n\tjb\t\trest' % D.T_NOFEED
+    if need not in src:
+        fail('doctrine: missing the global zero-feed tick gate %r' % need)
+    if src.index(need) < src.index('\nboxed:\n'):
+        fail('doctrine: the T_NOFEED gate must be inside boxed: (REQ-002: split/refill/walker are not feed-gated)')
+
+    def tb(name, n):
+        o = syms[name] - CODE_BASE
+        return blob[o:o + n]
+    import gen_covetous as C
+    import gen_scourge as S
+    act, thr = S.refill_tables()
+    want = {'k16_tbl': bytes(M.k_of(te) * 16 for te in range(256)),
+            'pat1_tbl': b''.join(M.pattern_row(d, k) for d in range(4) for k in range(M.K_MAX + 1)),
+            'arm_tbl': b''.join(struct.pack('<Q', syms['arm_' + n.lower()]) for n in D.ARM_STUBS),
+            'dir_idx': bytes(D.IDX), 'act_tbl_end': b'', 'thr_tbl_end': b''}
+    del want['act_tbl_end'], want['thr_tbl_end']
+    for tname, w in want.items():
+        if tb(tname, len(w)) != w:
+            fail('doctrine %s bytes differ from the generator' % tname)
+    bt = blob[syms['bite_tbl'] - CODE_BASE:syms['bite_tbl_end'] - CODE_BASE]
+    want_bt = bytearray(len(bt))
+    for m, a in C.bite_table().items():
+        want_bt[m] = a
+    if bytes(bt) != bytes(want_bt):
+        fail('doctrine bite_tbl bytes differ from gen_covetous.bite_table()')
+    at = blob[syms['act_tbl'] - CODE_BASE:syms['act_tbl_end'] - CODE_BASE]
+    tt = blob[syms['thr_tbl'] - CODE_BASE:syms['thr_tbl_end'] - CODE_BASE]
+    want_at, want_tt = bytearray(len(at)), bytearray([255] * len(tt))
+    for m, a in act.items():
+        want_at[m] = a
+    for m, v in thr.items():
+        want_tt[m] = v
+    if bytes(at) != bytes(want_at) or bytes(tt) != bytes(want_tt):
+        fail('doctrine act_tbl / thr_tbl bytes differ from gen_scourge.refill_tables()')
+    ents = struct.unpack('<4Q', tb('arm_tbl', 32))
+    stubs = [syms['arm_' + nm.lower()] for nm in D.ARM_STUBS]
+    if list(ents) != stubs or len(set(stubs)) != 4 or not all(syms['arm'] < e < syms['boxed'] for e in ents):
+        fail('doctrine arm_tbl entries %s are not the 4 distinct stub labels %s between arm: and boxed:'
+             % ([hex(x) for x in ents], [hex(x) for x in stubs]))
+    jm = []
+    for line in open(lst):
+        parts = line.rstrip('\n').split(None, 3)
+        if len(parts) == 4 and parts[3].split(';', 1)[0].split()[:1] == ['jmp'] and 'arm_tbl' in parts[3]:
+            jm.append(parts)
+    if len(jm) != 1 or 'FF24C5' not in jm[0][2].upper():
+        fail('doctrine arm: indirect jump is not exactly one FF 24 C5 (jmp [arm_tbl + rax*8]): %r' % jm)
+    bad = sorted({b for b in bt if b != 0 and not 0x30 <= b <= 0x33})
+    if bad:
+        fail('doctrine bite_tbl has actions outside 0 / ACT_EAT..+3: %s' % bad[:10])
+    esi_lines = rsi_mem = 0
+    for line in open(lst):
+        parts = line.rstrip('\n').split(None, 3)
+        if len(parts) < 4:
+            continue
+        code = parts[3].split(';', 1)[0]
+        m = re.search(r'\[([^\]]*)\]', code)
+        if not m:
+            continue
+        ops = m.group(1).lower()
+        if re.search(r'\besi\b', ops):
+            esi_lines += 1
+            if not parts[2].upper().startswith('67'):
+                fail('doctrine: esi-indexed operand without the 0x67 prefix: %r' % line.strip())
+        if re.search(r'\brsi\b', ops) and not code.strip().lower().startswith('lea'):
+            rsi_mem += 1
+            fail('doctrine: rsi-indexed memory operand: %r' % line.strip())
+    print('  esi-indexed memory operands: %d, all with 0x67; rsi-indexed: %d; arm_tbl 17-insn first bite; '
+          'T_NOFEED %d gate inside boxed:; no Cap B tables/padding; K_LONG %d, K_SHORT %d, HOLD_MIN %d, FEED_MIN %d, FEED_CEIL %d'
+          % (esi_lines, rsi_mem, D.T_NOFEED, D.K_LONG, D.K_SHORT, D.HOLD_MIN, D.FEED_MIN, D.FEED_CEIL))
+
+
+def _doctrine_boxed_view(rng, friends, energies=None, pos=None):
+    """A boxed view (every orthogonal neighbour friend or wall, no adjacent enemy): `friends` is the set of
+    directions (0 up, 1 right, 2 down, 3 left) that are CELL_FRIEND; the rest of the ring is a mix of friend
+    and wall so gate 1 still reads it as boxed (no empty neighbour) and no diagonal/adjacent square holds an
+    enemy (a boxed cell's enemies, if any, are two squares away and irrelevant to this path)."""
+    idx = (7, 13, 17, 11)
+    cells = [0] * 25
+    cells[12] = 1
+    ens = [0] * 25
+    for d in range(4):
+        cells[idx[d]] = 1 if d in friends else rng.choice((1, 3))
+        if cells[idx[d]] == 1:
+            ens[idx[d]] = energies[d] if energies else rng.randint(0, 50)
+    for sq in (2, 6, 8, 10, 14, 16, 18, 22):           # keep the rest of the ring free of enemies and empties
+        cells[sq] = rng.choice((1, 1, 3))
+        if cells[sq] == 1:
+            ens[sq] = rng.randint(0, 50)
+    ens[12] = 0
+    return cells, ens, pos or (rng.randint(0, 63), rng.randint(0, 63))
+
+
+def diff_doctrine(blob, n_per=300, seed=20261127, out=None):
+    """Doctrine vs sim/cells_ref.make_doctrine(): energies 0..50 x random 64-byte memory x view kinds (bite,
+    boxed, open, any) via _mis_view/_mis_mem (shared with Misfortune/Famine: same memory layout), an exhaustive
+    arm_tbl sweep (every direction x te 0..255 x 4 energies), a diagonal-threat / hold_split sweep, a walker /
+    settled / rotate sweep over mem[0] bearing x mem[1] steps x mem[4:8] position (matching / not matching the
+    view's own position), and an exhaustive boxed sweep: every subset of {up, right, down, left} as friends vs
+    wall, ticks straddling T_NOFEED, energies straddling FEED_MIN, and friend energies straddling FEED_CEIL.
+    Compares action, instruction count and memory bytes 0..63; registers and xmm0..15 are zero at entry."""
+    import random
+    import itertools
+    import collections
+    import cells_ref
+    pol = cells_ref.make_doctrine()
+    r = Runner(blob)
+    rng = random.Random(seed)
+    n = mism = 0
+    paths = collections.Counter()
+    maxn = collections.Counter()
+
+    def one(cells, ens, tick, pos, energy, mem, label, rand=None):
+        nonlocal n, mism
+        if rand is None:
+            rand = rng.getrandbits(8)
+        v = V()
+        v.cells, v.energy, v.tick, v.energies, v.rand = cells, energy, tick, ens, rand
+        v.x, v.y, v.w, v.h = pos[0], pos[1], 64, 64
+        mref = bytearray(mem)
+        want = pol(v, mref)[:2]
+        got = r.call(view_bytes(tick, energy, cells, ens, (pos[0], pos[1], 64, 64), rand=rand), energy,
+                     mem=bytes(mem), reset_all=True)
+        gmem = bytes(r.uc.mem_read(CELLMEM_BASE, 64))
+        n += 1
+        if got != want or gmem != bytes(mref):
+            mism += 1
+            if mism <= 10:
+                fail('doctrine diff %s e=%d cells=%s ens=%s tick=%d rand=%d mem=%s: asm %s %s ref %s %s'
+                     % (label, energy, cells, ens, tick, rand, bytes(mem).hex(), got, gmem.hex(), want, bytes(mref).hex()))
+        kind = ('armed' if want[1] == 2 else 'arm' if want[1] == 17 and want[0] >> 4 == 3 else
+                'walk' if want[1] == 38 else label)
+        paths[(kind, want[1])] += 1
+        maxn[kind] = max(maxn[kind], want[1])
+        return gmem, want
+
+    for energy in range(51):
+        for j in range(n_per):
+            kind = ('bite', 'boxed', 'open', 'any')[j % 4]
+            cells, ens, tick, pos = _mis_view(rng, kind, energy)
+            mem = _mis_mem(rng, energy, pos)
+            one(cells, ens, tick, pos, energy, mem, kind)
+    for d in range(4):                                      # arm sweep: every direction x te 0..255 x 4 energies
+        for te in range(256):
+            for energy in (0, 7, 25, 50):
+                cells, ens = [0] * 25, [0] * 25
+                cells[12] = 1
+                cells[(7, 13, 17, 11)[d]] = 2
+                ens[(7, 13, 17, 11)[d]] = te
+                ens[12] = energy
+                mem = bytearray(rng.getrandbits(8) for _ in range(64))
+                mem[13 + energy] = 0
+                one(cells, ens, 500, (30, 31), energy, mem, 'arm sweep')
+    for energy in range(4, 17):                              # diagonal-threat / hold_split sweep
+        for tick in (0, 50, 100, 2980):
+            for sq in (6, 8, 16, 18):
+                cells, ens = [0] * 25, [0] * 25
+                cells[12] = 1
+                cells[sq] = 2
+                ens[sq], ens[12] = 20, energy
+                for steps in (0, 3):
+                    mem = bytearray(64)
+                    mem[1] = steps
+                    one(cells, ens, tick, (30, 31), energy, mem, 'threat sweep')
+    for _ in range(4000):                                    # walker / settled / rotate sweep
+        energy = rng.randint(4, 16)
+        while True:
+            cells = [rng.choice((0, 0, 1, 1, 1, 3)) for _ in range(25)]
+            cells[12] = 1
+            if any(cells[i] == 0 for i in (7, 13, 17, 11)) and not any(cells[i] == 2 for i in range(25)):
+                break
+        ens = [rng.randint(1, 50) if cc == 1 else 0 for cc in cells]
+        ens[12] = energy
+        pos = (rng.randint(0, 63), rng.randint(0, 63))
+        mem = bytearray(rng.getrandbits(8) for _ in range(64))
+        mem[13 + energy] = 0
+        mem[0] = rng.getrandbits(8)
+        mem[1] = rng.choice((0, 0, 1, 3, 8))
+        if rng.random() < 0.5:
+            mem[4:8] = struct.pack('<HH', pos[0], pos[1])
+        one(cells, ens, rng.choice((0, 50, 500, 2980)), pos, energy, mem, 'walker sweep')
+    for nf in range(5):                                      # exhaustive boxed sweep: every friend subset
+        for friends in itertools.combinations(range(4), nf):
+            for tick in (0, 99, 100, 101, 2980):
+                for energy in (0, 5, 6, 7, 50):
+                    for fe in (0, 40, 47, 48, 49, 50):
+                        mem = bytearray(64)
+                        mem[13 + energy] = 0
+                        cells, ens, pos = _doctrine_boxed_view(rng, friends, energies=[fe] * 4)
+                        one(cells, ens, tick, pos, energy, mem, 'boxed sweep')
+    print('  doctrine unicorn diff: %d cases, %d mismatches (action, count, memory 0..63)' % (n, mism))
+    lines = ['  path (by the reference) / instruction count: cases']
+    for (k, c), m in sorted(paths.items()):
+        lines.append('    %-9s %3d: %d' % (k, c, m))
+    lines.append('  max count per path: ' + ', '.join('%s %d' % kv for kv in sorted(maxn.items())))
+    print('\n'.join(lines[-2:]))
+    if out:
+        with open(out, 'w', newline='\n') as f:
+            f.write('cases %d mismatches %d\n%s\n' % (n, mism, '\n'.join(lines)))
+    return n, mism
+
+
 def main():
     files = sorted(os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith('.asm'))
     files += sorted(os.path.join(HERE, 'calib', f) for f in os.listdir(os.path.join(HERE, 'calib'))
@@ -1602,6 +1830,12 @@ def main():
                 odir = os.path.join(ROOT, 'sim', 'out', 'famine', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_famine(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
+        elif name == 'doctrine':
+            check_doctrine(p, blob, syms, lst)
+            if have_uc:
+                odir = os.path.join(ROOT, 'sim', 'out', 'doctrine', 'asm')     # git-ignored
+                os.makedirs(odir, exist_ok=True)
+                diff_doctrine(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
         elif name == 'dogma':
             import test_dogma
             test_dogma.check_dogma(p, blob, syms, lst)
