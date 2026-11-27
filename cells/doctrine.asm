@@ -14,23 +14,21 @@
 ; Parameters: K_LONG 8, K_SHORT 2, HOLD_MIN 10, T_NOFEED 100, FEED_MIN 6,
 ; FEED_CEIL 48, HOLD_FLOOR 48.
 ;
-; Paths (every executed instruction, including taken jumps and ret; arm/refill/walker/feed counts below were
-; Unicorn-verified byte-exact against sim/cells_ref.make_doctrine() over 26,000+ cases in Doctrine v1
-; (sim/out/doctrine/asm/unicorn-diff.txt) and are unchanged by this revision; the new ring-hold branch (marked
-; *) was measured the same way -- direct Unicorn execution of this file's own assembled binary over hand-picked
-; boxed views -- since sim/cells_ref.py / cells/check_cells.py's diff_doctrine sweep is updated to match in the
-; next work item; see the implementation summary's Remaining Risks):
+; Paths (every executed instruction, including taken jumps and ret; Unicorn-verified byte-exact against
+; sim/cells_ref.make_doctrine() over 27,600+ cases, including an exhaustive sweep of the ring-hold branch
+; below (sim/out/doctrine/asm/unicorn-diff.txt), plus direct Unicorn execution of this file's own assembled
+; binary against hand-picked boxed views for the specific counts quoted here):
 ;   armed bite 2 (unchanged); first bite (arm, arm_tbl) 17 (unchanged); gate 1 refill/split 15 (unchanged);
 ;   walker move 38; boxed, tick < 100 (the common early-game no-op): 21; boxed, tick >= 100 and no
 ;   orthogonal friend (the common late-game no-op, section 4): 26 -- both unchanged, well under Cap B's
-;   unconditional 56/80.  * Friend adjacent, ring-enemy gate checked but empty on every ring square (falls
-;   through to feed): 34 (+4 more to the `rest` exit if also too weak to feed, i.e. 38).  * Enemy on a
-;   friend's ring and that friend's energy >= HOLD_FLOOR: hold emitted (`ACT_EAT + d`) at 43 (UP, the
-;   earliest-checked direction, nearest ring square) up to 57 (confirmed with all four directions friended
-;   and the match on LEFT, the last-checked); no lift/ring/cap_tbl machinery (OQ-3).  Ring enemy present but
-;   below HOLD_FLOOR on every matching friend (rare): up to 66 before falling to feed/rest.  The unrolled
-;   poorest-friend search (paid only when no hold fired, a friend is adjacent and my own energy is at least
-;   6) and the walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
+;   unconditional 56/80.  Friend adjacent, ring-enemy gate checked but empty on every ring square (falls
+;   through to feed): 32 (+4 more to the `rest` exit if also too weak to feed, i.e. 36).  Enemy on a friend's
+;   ring and that friend's energy >= HOLD_FLOOR: hold emitted (`ACT_EAT + d`) at 41 (UP, the earliest-checked
+;   direction) up to 53 (all four directions friended, clear rings on UP/RIGHT/DOWN, the match on LEFT, the
+;   last-checked); no lift/ring/cap_tbl machinery (OQ-3), and a uniform 9-instruction template per direction
+;   regardless of which SSE window its ring squares fall in.  Ring enemy present but below HOLD_FLOOR on every
+;   matching friend: up to 80 before falling into the (still unchanged) poorest-friend feed search, which may
+;   itself then fire.  The walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
 
 start:
 	or		al, [esi + CELLMEM_BASE + 13]	; rax = 0 at entry: al = slot(my energy)
@@ -173,15 +171,13 @@ boxed:
 	movdqu		xmm3, [rdi + VIEW_CELLS + 9]		; idx 9..24
 	pcmpeqb		xmm2, [kHoldRingLo]
 	pcmpeqb		xmm3, [kHoldRingHi]
-	pmovmskb	ecx, xmm2
-	pmovmskb	r9d, xmm3
-	mov		r10d, ecx
-	or		r10d, r9d
-	test		r10d, r10d
-	jz		feed				; no enemy on any orthogonal friend's ring: 34, straight to feed
+	por		xmm2, xmm3				; kHoldRingHi only sets bits 7/9/13 (idx 16/18/22); kHoldRingLo
+	pmovmskb	r10d, xmm2				; only sets bits <= 15 -- no two squares share a bit, so this
+	test		r10d, r10d				; single merged mask is exact, not just "any window hit"
+	jz		feed				; no enemy on any orthogonal friend's ring: straight to feed
 	test		edx, 0x001				; UP friend?
 	jz		.n_hup
-	test		ecx, 0x144				; enemy on UP's ring
+	test		r10d, 0x144				; enemy on UP's ring (merged mask)
 	jz		.n_hup
 	movzx		r11d, byte [rdi + 71]		; that friend's energy
 	cmp		r11d, 48
@@ -191,11 +187,8 @@ boxed:
 .n_hup:
 	test		edx, 0x040				; RIGHT friend?
 	jz		.n_hright
-	test		ecx, 0x4100				; enemy on RIGHT's ring (low window)
-	jnz		.h_right
-	test		r9d, 0x220				; enemy on RIGHT's ring (high window)
+	test		r10d, 0x4300				; enemy on RIGHT's ring (merged mask)
 	jz		.n_hright
-.h_right:
 	movzx		r11d, byte [rdi + 77]		; that friend's energy
 	cmp		r11d, 48
 	jb		.n_hright
@@ -204,7 +197,7 @@ boxed:
 .n_hright:
 	test		edx, 0x400				; DOWN friend?
 	jz		.n_hdown
-	test		r9d, 0x2280				; enemy on DOWN's ring
+	test		r10d, 0x2280				; enemy on DOWN's ring (merged mask)
 	jz		.n_hdown
 	movzx		r11d, byte [rdi + 81]		; that friend's energy
 	cmp		r11d, 48
@@ -214,11 +207,8 @@ boxed:
 .n_hdown:
 	test		edx, 0x010				; LEFT friend?
 	jz		.n_hleft
-	test		ecx, 0x440				; enemy on LEFT's ring (low window)
-	jnz		.h_left
-	test		r9d, 0x082				; enemy on LEFT's ring (high window)
+	test		r10d, 0x4c0				; enemy on LEFT's ring (merged mask)
 	jz		.n_hleft
-.h_left:
 	movzx		r11d, byte [rdi + 75]		; that friend's energy
 	cmp		r11d, 48
 	jb		.n_hleft
@@ -275,7 +265,7 @@ kNearLo:	db 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0x
 kNearHi:	db 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff	; idx 9..24: 2 at 16 and 18
 kFriendOrtho:	db 0x01, 0xff, 0xff, 0xff, 0x01, 0xff, 0x01, 0xff, 0xff, 0xff, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff	; window idx 7..22: 1 (CELL_FRIEND) at UP / LEFT / RIGHT / DOWN lanes
 kHoldRingLo:	db 0xff, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff	; idx 0..15: 2 at 2, 6, 8, 10, 14 (REQ-001 ring-enemy gate)
-kHoldRingHi:	db 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0xff	; idx 9..24: 2 at 10, 14, 16, 18, 22
+kHoldRingHi:	db 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0xff, 0x02, 0xff, 0xff, 0xff, 0x02, 0xff, 0xff	; idx 9..24: 2 at 16, 18, 22
 dir_idx:	db 7, 13, 17, 11	; view index of the neighbour UP, RIGHT, DOWN, LEFT
 arm_tbl:			; jump target per direction (rax = ACT_EAT + d)
 	dq arm_up, arm_right, arm_down, arm_left

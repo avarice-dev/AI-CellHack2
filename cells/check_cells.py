@@ -1396,7 +1396,7 @@ def diff_famine(blob, n_per=400, seed=20261126, out=None):
     return n, mism
 
 
-DOCTRINE_K = ('kEnemy', 'kRefill', 'kNearLo', 'kNearHi', 'kFriendOrtho')
+DOCTRINE_K = ('kEnemy', 'kRefill', 'kNearLo', 'kNearHi', 'kFriendOrtho', 'kHoldRingLo', 'kHoldRingHi')
 DOCTRINE_DEAD = ('kRingE1', 'kRingE2', 'kRingZ1', 'kRingZ2', 'ring_e', 'ring_z', 'cap_tbl', 'c2e_tbl', 'c2z_tbl',
                   'en_up', 'en_right', 'en_down', 'en_left', 'e6_tbl', 'dir_tbl', 'row_tbl')
 
@@ -1493,11 +1493,13 @@ def check_doctrine(path, blob, syms, lst):
           % (esi_lines, rsi_mem, D.T_NOFEED, D.K_LONG, D.K_SHORT, D.HOLD_MIN, D.FEED_MIN, D.FEED_CEIL))
 
 
-def _doctrine_boxed_view(rng, friends, energies=None, pos=None):
+def _doctrine_boxed_view(rng, friends, energies=None, pos=None, ring_enemies=()):
     """A boxed view (every orthogonal neighbour friend or wall, no adjacent enemy): `friends` is the set of
     directions (0 up, 1 right, 2 down, 3 left) that are CELL_FRIEND; the rest of the ring is a mix of friend
     and wall so gate 1 still reads it as boxed (no empty neighbour) and no diagonal/adjacent square holds an
-    enemy (a boxed cell's enemies, if any, are two squares away and irrelevant to this path)."""
+    enemy (a boxed cell's enemies, if any, are two squares away and irrelevant to this path). `ring_enemies` is
+    a set of outer-ring squares (2, 6, 8, 10, 14, 16, 18, 22) to force to CELL_ENEMY for the REQ-001 ring-enemy
+    gate / HOLD_FLOOR branch; any ring square not listed stays friend/wall as before (never enemy or empty)."""
     idx = (7, 13, 17, 11)
     cells = [0] * 25
     cells[12] = 1
@@ -1507,9 +1509,12 @@ def _doctrine_boxed_view(rng, friends, energies=None, pos=None):
         if cells[idx[d]] == 1:
             ens[idx[d]] = energies[d] if energies else rng.randint(0, 50)
     for sq in (2, 6, 8, 10, 14, 16, 18, 22):           # keep the rest of the ring free of enemies and empties
-        cells[sq] = rng.choice((1, 1, 3))
-        if cells[sq] == 1:
-            ens[sq] = rng.randint(0, 50)
+        if sq in ring_enemies:
+            cells[sq] = 2
+        else:
+            cells[sq] = rng.choice((1, 1, 3))
+            if cells[sq] == 1:
+                ens[sq] = rng.randint(0, 50)
     ens[12] = 0
     return cells, ens, pos or (rng.randint(0, 63), rng.randint(0, 63))
 
@@ -1521,11 +1526,17 @@ def diff_doctrine(blob, n_per=300, seed=20261127, out=None):
     settled / rotate sweep over mem[0] bearing x mem[1] steps x mem[4:8] position (matching / not matching the
     view's own position), and an exhaustive boxed sweep: every subset of {up, right, down, left} as friends vs
     wall, ticks straddling T_NOFEED, energies straddling FEED_MIN, and friend energies straddling FEED_CEIL.
+    Plus two REQ-001 ring-enemy gate / HOLD_FLOOR sweeps: every one of the 8 outer-ring squares (each shared by
+    one or two directions) forced to CELL_ENEMY, crossed with owners-only vs. all-four friends, friend energies
+    straddling HOLD_FLOOR, ticks around T_NOFEED and own energies around FEED_MIN; and a priority-order sweep
+    (every nonempty subset of directions friended, each with an enemy on its own exclusive ring square at
+    HOLD_FLOOR) confirming UP/RIGHT/DOWN/LEFT precedence when more than one direction qualifies.
     Compares action, instruction count and memory bytes 0..63; registers and xmm0..15 are zero at entry."""
     import random
     import itertools
     import collections
     import cells_ref
+    import gen_doctrine as D
     pol = cells_ref.make_doctrine()
     r = Runner(blob)
     rng = random.Random(seed)
@@ -1611,6 +1622,22 @@ def diff_doctrine(blob, n_per=300, seed=20261127, out=None):
                         mem[13 + energy] = 0
                         cells, ens, pos = _doctrine_boxed_view(rng, friends, energies=[fe] * 4)
                         one(cells, ens, tick, pos, energy, mem, 'boxed sweep')
+    for sq in sorted({s for sqs in D.HOLD_RING.values() for s in sqs}):          # REQ-001 ring-enemy gate / HOLD_FLOOR
+        owners = [d for d in range(4) if sq in D.HOLD_RING[D.DIRN[d]]]           # 1 or 2 owning directions
+        for friends in (tuple(owners), (0, 1, 2, 3)):
+            for fe in (0, 40, 47, 48, 49, 50):
+                for tick in (99, 100, 2980):
+                    for energy in (0, 5, 6, 7, 50):
+                        mem = bytearray(64)
+                        mem[13 + energy] = 0
+                        cells, ens, pos = _doctrine_boxed_view(rng, friends, energies=[fe] * 4, ring_enemies={sq})
+                        one(cells, ens, tick, pos, energy, mem, 'ring sweep')
+    own_sq = {0: 2, 1: 14, 2: 22, 3: 10}                  # each direction's own exclusive (non-shared) square
+    for nf in range(1, 5):                                # priority order: which friended direction's ring wins
+        for dirs in itertools.combinations(range(4), nf):
+            cells, ens, pos = _doctrine_boxed_view(rng, dirs, energies=[49] * 4,
+                                                     ring_enemies={own_sq[d] for d in dirs})
+            one(cells, ens, 2980, pos, 50, bytearray(64), 'ring priority sweep')
     print('  doctrine unicorn diff: %d cases, %d mismatches (action, count, memory 0..63)' % (n, mism))
     lines = ['  path (by the reference) / instruction count: cases']
     for (k, c), m in sorted(paths.items()):

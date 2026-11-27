@@ -38,15 +38,17 @@ Behaviour
   7. Enemy-gated defensive hold (REQ-001, Doctrine v1 -> v1.1): once an orthogonal friend is confirmed, a
      second compact SSE pair (idx 0..15 / 9..24 windows, reusing the same two loads the diagonal-threat check
      uses further up) tests the 8 distinct outer-ring squares (2, 6, 8, 10, 14, 16, 18, 22) against kEnemy;
-     no enemy on any ring square at all is the common case and falls straight through to feed (10
-     instructions, no table beyond the two 16-byte masks -- not Cap B's lift/ring/cap_tbl machinery, OQ-3).
-     Otherwise, four unrolled per-direction checks (friend bit from the window already computed, ring bit(s)
-     for that direction, that friend's own energy) emit the hold (`ACT_EAT + d`, a plain un-armed bite,
-     Cap B's variant) the first direction it is >= HOLD_FLOOR (48); UP/RIGHT/DOWN/LEFT priority order, no
-     "poorest" search (this is a sacrifice to deny the enemy a kill, not a scheduling choice). Only if no
-     direction holds does the cheap path fall into the unrolled poorest-friend search (Covetous's "2 not a
-     friend / 5 friend not poorer / 7 new poorest" per direction) and FEED it, if its energy is below
-     FEED_CEIL (48); otherwise rest.
+     the two windows' compare results are OR'd (`por`) before a single `pmovmskb`, since kHoldRingLo only ever
+     sets bits <= 15 and kHoldRingHi only ever sets bits 7/9/13 (idx 16/18/22) -- no two ring squares share a
+     bit, so one merged 16-bit mask is exact.  No enemy on any ring square at all is the common case and falls
+     straight through to feed (8 instructions, no table beyond the two 16-byte masks -- not Cap B's
+     lift/ring/cap_tbl machinery, OQ-3).  Otherwise, four unrolled per-direction checks, one uniform template
+     each (friend bit from the window already computed, this direction's slice of the merged ring mask, that
+     friend's own energy) emit the hold (`ACT_EAT + d`, a plain un-armed bite, Cap B's variant) the first
+     direction it is >= HOLD_FLOOR (48); UP/RIGHT/DOWN/LEFT priority order, no "poorest" search (this is a
+     sacrifice to deny the enemy a kill, not a scheduling choice). Only if no direction holds does the cheap
+     path fall into the unrolled poorest-friend search (Covetous's "2 not a friend / 5 friend not poorer / 7
+     new poorest" per direction) and FEED it, if its energy is below FEED_CEIL (48); otherwise rest.
 """
 
 import os
@@ -77,12 +79,13 @@ HOLD_RING = {'up': (2, 6, 8), 'right': (8, 14, 18), 'down': (16, 18, 22), 'left'
 FRIEND_BIT = {'up': 0x001, 'right': 0x040, 'down': 0x400, 'left': 0x010}   # kFriendOrtho pmovmskb lane bits
 
 
-def _ring_masks(name):
-    """(lo, hi) immediate bitmasks of name's HOLD_RING squares within the idx 0..15 / 9..24 windows (0 if none
-    of that direction's ring squares fall in that window)."""
-    lo = sum(1 << sq for sq in HOLD_RING[name] if sq <= 15)
-    hi = sum(1 << (sq - 9) for sq in HOLD_RING[name] if sq >= 9)
-    return lo, hi
+def _ring_mask(name):
+    """Immediate bitmask of name's HOLD_RING squares in the single merged ring-gate register (idx <= 15 at its
+    own bit, idx >= 16 at bit (idx - 9)): safe because kHoldRingLo only ever sets bits <= 15 and kHoldRingHi
+    only ever sets bits (idx - 9) for idx >= 16, i.e. bits 7/9/13, so the two windows' pmovmskb results can be
+    OR'd (via `por` on the compare results, before a single `pmovmskb`) without any bit colliding between two
+    different squares."""
+    return sum(1 << sq if sq <= 15 else 1 << (sq - 9) for sq in HOLD_RING[name])
 
 
 def _db(label, vals, comment, per=16):
@@ -109,23 +112,21 @@ HEADER = """\
 ; Parameters: K_LONG %(klong)d, K_SHORT %(kshort)d, HOLD_MIN %(hmin)d, T_NOFEED %(tfeed)d, FEED_MIN %(fmin)d,
 ; FEED_CEIL %(fceil)d, HOLD_FLOOR %(hfloor)d.
 ;
-; Paths (every executed instruction, including taken jumps and ret; arm/refill/walker/feed counts below were
-; Unicorn-verified byte-exact against sim/cells_ref.make_doctrine() over 26,000+ cases in Doctrine v1
-; (sim/out/doctrine/asm/unicorn-diff.txt) and are unchanged by this revision; the new ring-hold branch (marked
-; *) was measured the same way -- direct Unicorn execution of this file's own assembled binary over hand-picked
-; boxed views -- since sim/cells_ref.py / cells/check_cells.py's diff_doctrine sweep is updated to match in the
-; next work item; see the implementation summary's Remaining Risks):
+; Paths (every executed instruction, including taken jumps and ret; Unicorn-verified byte-exact against
+; sim/cells_ref.make_doctrine() over 27,600+ cases, including an exhaustive sweep of the ring-hold branch
+; below (sim/out/doctrine/asm/unicorn-diff.txt), plus direct Unicorn execution of this file's own assembled
+; binary against hand-picked boxed views for the specific counts quoted here):
 ;   armed bite 2 (unchanged); first bite (arm, arm_tbl) 17 (unchanged); gate 1 refill/split 15 (unchanged);
 ;   walker move 38; boxed, tick < %(tfeed)d (the common early-game no-op): 21; boxed, tick >= %(tfeed)d and no
 ;   orthogonal friend (the common late-game no-op, section 4): 26 -- both unchanged, well under Cap B's
-;   unconditional 56/80.  * Friend adjacent, ring-enemy gate checked but empty on every ring square (falls
-;   through to feed): 34 (+4 more to the `rest` exit if also too weak to feed, i.e. 38).  * Enemy on a
-;   friend's ring and that friend's energy >= HOLD_FLOOR: hold emitted (`ACT_EAT + d`) at 43 (UP, the
-;   earliest-checked direction, nearest ring square) up to 57 (confirmed with all four directions friended
-;   and the match on LEFT, the last-checked); no lift/ring/cap_tbl machinery (OQ-3).  Ring enemy present but
-;   below HOLD_FLOOR on every matching friend (rare): up to 66 before falling to feed/rest.  The unrolled
-;   poorest-friend search (paid only when no hold fired, a friend is adjacent and my own energy is at least
-;   %(fmin)d) and the walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
+;   unconditional 56/80.  Friend adjacent, ring-enemy gate checked but empty on every ring square (falls
+;   through to feed): 32 (+4 more to the `rest` exit if also too weak to feed, i.e. 36).  Enemy on a friend's
+;   ring and that friend's energy >= HOLD_FLOOR: hold emitted (`ACT_EAT + d`) at 41 (UP, the earliest-checked
+;   direction) up to 53 (all four directions friended, clear rings on UP/RIGHT/DOWN, the match on LEFT, the
+;   last-checked); no lift/ring/cap_tbl machinery (OQ-3), and a uniform 9-instruction template per direction
+;   regardless of which SSE window its ring squares fall in.  Ring enemy present but below HOLD_FLOOR on every
+;   matching friend: up to 80 before falling into the (still unchanged) poorest-friend feed search, which may
+;   itself then fire.  The walker/settled/rotate paths run longer, bounded well under INSN_BUDGET.
 """
 
 CODE = """\
@@ -250,12 +251,10 @@ boxed:
 	movdqu		xmm3, [rdi + VIEW_CELLS + 9]		; idx 9..24
 	pcmpeqb		xmm2, [kHoldRingLo]
 	pcmpeqb		xmm3, [kHoldRingHi]
-	pmovmskb	ecx, xmm2
-	pmovmskb	r9d, xmm3
-	mov		r10d, ecx
-	or		r10d, r9d
-	test		r10d, r10d
-	jz		feed				; no enemy on any orthogonal friend's ring: 34, straight to feed
+	por		xmm2, xmm3				; kHoldRingHi only sets bits 7/9/13 (idx 16/18/22); kHoldRingLo
+	pmovmskb	r10d, xmm2				; only sets bits <= 15 -- no two squares share a bit, so this
+	test		r10d, r10d				; single merged mask is exact, not just "any window hit"
+	jz		feed				; no enemy on any orthogonal friend's ring: straight to feed
 %(holdblock)s
 feed:
 	cmp		esi, %(fmin)d
@@ -268,25 +267,10 @@ feed:
 	ret					; al = ACT_FEED + direction
 """
 
-HOLD_DIR_BOTH = """\
+HOLD_DIR = """\
 	test		edx, 0x%(fbit)03x				; %(uname)s friend?
 	jz		.n_h%(name)s
-	test		ecx, 0x%(lo)03x				; enemy on %(uname)s's ring (low window)
-	jnz		.h_%(name)s
-	test		r9d, 0x%(hi)03x				; enemy on %(uname)s's ring (high window)
-	jz		.n_h%(name)s
-.h_%(name)s:
-	movzx		r11d, byte [rdi + %(eidx)d]		; that friend's energy
-	cmp		r11d, %(hfloor)d
-	jb		.n_h%(name)s
-	mov		al, ACT_EAT + DIR_%(uname)s
-	ret					; enemy-gated hold
-.n_h%(name)s:"""
-
-HOLD_DIR_ONE = """\
-	test		edx, 0x%(fbit)03x				; %(uname)s friend?
-	jz		.n_h%(name)s
-	test		%(reg)s, 0x%(mask)03x				; enemy on %(uname)s's ring
+	test		r10d, 0x%(mask)03x				; enemy on %(uname)s's ring (merged mask)
 	jz		.n_h%(name)s
 	movzx		r11d, byte [rdi + %(eidx)d]		; that friend's energy
 	cmp		r11d, %(hfloor)d
@@ -315,15 +299,9 @@ def generate():
     hb_lines = []
     for d in range(4):
         name = DIRN[d]
-        lo, hi = _ring_masks(name)
         hp = {'name': name, 'uname': name.upper(), 'fbit': FRIEND_BIT[name], 'eidx': ENERGY_OFF[d],
-              'hfloor': HOLD_FLOOR}
-        if lo and hi:
-            hb_lines.append(HOLD_DIR_BOTH % dict(hp, lo=lo, hi=hi))
-        elif lo:
-            hb_lines.append(HOLD_DIR_ONE % dict(hp, reg='ecx', mask=lo))
-        else:
-            hb_lines.append(HOLD_DIR_ONE % dict(hp, reg='r9d', mask=hi))
+              'hfloor': HOLD_FLOOR, 'mask': _ring_mask(name)}
+        hb_lines.append(HOLD_DIR % hp)
     p['holdblock'] = '\n'.join(hb_lines)
     out = [HEADER % p, CODE % p]
     for n in DIRN:
@@ -341,7 +319,7 @@ def generate():
     out.append('kFriendOrtho:\tdb %s\t; window idx 7..22: 1 (CELL_FRIEND) at UP / LEFT / RIGHT / DOWN lanes'
                % G.lanes16(0xFF, l0=1, l4=1, l6=1, l10=1))
     ring_lo = {sq for d in DIRN for sq in HOLD_RING[d] if sq <= 15}
-    ring_hi = {sq for d in DIRN for sq in HOLD_RING[d] if sq >= 9}
+    ring_hi = {sq for d in DIRN for sq in HOLD_RING[d] if sq >= 16}
     out.append('kHoldRingLo:\tdb %s\t; idx 0..15: 2 at %s (REQ-001 ring-enemy gate)'
                % (G.lanes16(0xFF, **{'l%d' % sq: 2 for sq in ring_lo}), ', '.join('%d' % sq for sq in sorted(ring_lo))))
     out.append('kHoldRingHi:\tdb %s\t; idx 9..24: 2 at %s'

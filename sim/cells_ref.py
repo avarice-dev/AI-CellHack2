@@ -1305,6 +1305,9 @@ DOCTRINE_T_NOFEED = 100
 DOCTRINE_FEED_MIN = 6
 DOCTRINE_FEED_CEIL = 48
 DOCTRINE_NEAR = (6, 8, 16, 18)          # the diagonal squares (an adjacent enemy is bitten before this)
+DOCTRINE_HOLD_FLOOR = 48                # boxed defensive hold: eat an orthogonal friend only at/above this energy
+DOCTRINE_HOLD_RING = {UP: (2, 6, 8), RIGHT: (8, 14, 18), DOWN: (16, 18, 22), LEFT: (6, 10, 16)}  # REQ-001
+DOCTRINE_HOLD_SQUARES = {sq for ring in DOCTRINE_HOLD_RING.values() for sq in ring}
 _DOCTRINE_FEED_ORDER = (UP, RIGHT, DOWN, LEFT)
 
 
@@ -1321,7 +1324,8 @@ def _doctrine_rotate(c, start):
 
 
 def make_doctrine(k_long=DOCTRINE_K_LONG, k_short=DOCTRINE_K_SHORT, hold_min=DOCTRINE_HOLD_MIN,
-                   t_nofeed=DOCTRINE_T_NOFEED, feed_min=DOCTRINE_FEED_MIN, feed_ceil=DOCTRINE_FEED_CEIL):
+                   t_nofeed=DOCTRINE_T_NOFEED, feed_min=DOCTRINE_FEED_MIN, feed_ceil=DOCTRINE_FEED_CEIL,
+                   hold_floor=DOCTRINE_HOLD_FLOOR):
     """n = every executed instruction; j = taken jumps among them (the indirect `jmp [arm_tbl]` and the
     unconditional `jmp emit_store` always count as taken); t = n - j is returned as the third value, matching
     every other cell in this file."""
@@ -1361,6 +1365,25 @@ def make_doctrine(k_long=DOCTRINE_K_LONG, k_short=DOCTRINE_K_SHORT, hold_min=DOC
                 j += 1                                    # jz taken
                 n += 2                                     # rest
                 return ACT_REST, n, n - j
+            n += 8                                        # ring gate: movdqu x2, pcmpeqb x2, por, pmovmskb, test, jz
+            if any(c[sq] == CELL_ENEMY for sq in DOCTRINE_HOLD_SQUARES):
+                for d in _DOCTRINE_FEED_ORDER:                # REQ-001: UP/RIGHT/DOWN/LEFT priority
+                    n += 2                                       # test edx,fbit / jz
+                    if c[VIEW_DIR[d]] != CELL_FRIEND:
+                        j += 1                                    # jz taken: not a friend
+                        continue
+                    n += 2                                       # test r10d,mask / jz
+                    if not any(c[sq] == CELL_ENEMY for sq in DOCTRINE_HOLD_RING[d]):
+                        j += 1                                    # jz taken: no enemy on this friend's ring
+                        continue
+                    n += 3                                       # movzx, cmp, jb
+                    if en[VIEW_DIR[d]] < hold_floor:
+                        j += 1                                    # jb taken: below hold floor
+                        continue
+                    n += 2                                       # mov al, ACT_EAT + d / ret
+                    return ACT_EAT + d, n, n - j
+            else:
+                j += 1                                        # jz taken: no enemy on any orthogonal friend's ring
             n += 2                                        # cmp esi, feed_min / jb
             if e < feed_min:
                 j += 1                                     # jb taken
