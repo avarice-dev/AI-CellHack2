@@ -252,6 +252,65 @@ def pick_opening(table, ref='doctrine'):
     return ranked[0]
 
 
+def ac2_gates(table, me='dysphoria', rivals=('doctrine', 'famine', 'misfortune2'), ref='doctrine'):
+    """AC-2 rows (name, ok, detail): uniform medians strictly above every rival on every METRIC; corner t60/t100 pop
+    >= 1.15 x ref."""
+    rows = []
+    for r in rivals:
+        for m in METRICS:
+            v, w = table[me]['uniform'][m], table[r]['uniform'][m]
+            rows.append(('uniform %s > %s' % (m, r), v > w, '%.1f vs %.1f' % (v, w)))
+    for m in ('t60_pop', 't100_pop'):
+        v, w = table[me]['corner'][m], 1.15 * table[ref]['corner'][m]
+        rows.append(('corner %s >= 1.15 x %s' % (m, ref), v >= w, '%.1f vs %.1f' % (v, w)))
+    return rows
+
+
+def ac3_gates(agg, me='dysphoria', mix=False):
+    """AC-3 rows: me beats every other bot on wins (more), avg place (lower), avg pop (higher) and, in the 1v1 run,
+    points (more).  Faults: every bot 0 in the 1v1 run (mix=False), our own 0 in the 4-player mix (mix=True)."""
+    a, rows = agg[me], []
+    for r in sorted(b for b in agg if b != me):
+        o = agg[r]
+        if not mix:
+            rows.append(('points > %s' % r, a['points'] > o['points'], '%d vs %d' % (a['points'], o['points'])))
+        rows.append(('wins > %s' % r, a['wins'] > o['wins'], '%d vs %d' % (a['wins'], o['wins'])))
+        ap, op = a['place'] / a['games'], o['place'] / o['games']
+        rows.append(('avg place < %s' % r, ap < op, '%.2f vs %.2f' % (ap, op)))
+        av, ov = a['pop'] / a['games'], o['pop'] / o['games']
+        rows.append(('avg pop > %s' % r, av > ov, '%.1f vs %.1f' % (av, ov)))
+    for b in ([me] if mix else sorted(agg)):
+        rows.append(('faults %s == 0' % b, agg[b]['faults'] == 0, '%d' % agg[b]['faults']))
+    return rows
+
+
+def ac4_gates(agg, me='dysphoria', ref='doctrine'):
+    """AC-4 rows: economy / refill telemetry against ref measured in the same games, plus the instruction budget."""
+    a, m, d = agg[me], tel_rates(agg[me]['tel']), tel_rates(agg[ref]['tel'])
+    insn = a['insn'] / max(a['calls'], 1)
+    return [
+        ('inner_e >= 45.0', m['inner_e'] >= 45.0, '%.2f' % m['inner_e']),
+        ('feed_in/t <= %s / 3' % ref, m['feed_in_t'] <= d['feed_in_t'] / 3,
+         '%.4f vs %.4f' % (m['feed_in_t'], d['feed_in_t'] / 3)),
+        ('toward_front >= 5 x %s' % ref, m['toward_front'] >= 5 * d['toward_front'],
+         '%.4f vs %.4f' % (m['toward_front'], 5 * d['toward_front'])),
+        ('dt1_cap > %s' % ref, m['dt1_cap'] > d['dt1_cap'], '%.4f vs %.4f' % (m['dt1_cap'], d['dt1_cap'])),
+        ('empty_eat < %s' % ref, m['empty_eat'] < d['empty_eat'], '%.4f vs %.4f' % (m['empty_eat'], d['empty_eat'])),
+        ('avg insn <= 55', insn <= 55, '%.2f' % insn),
+        ('max insn <= 150', a['insn_max'] <= 150, '%d' % a['insn_max']),
+        ('faults 0', a['faults'] == 0, '%d' % a['faults'])]
+
+
+def print_gates(title, rows):
+    """One PASS/FAIL line per criterion, then the overall verdict line; returns True iff every row passed."""
+    print(title)
+    for name, ok, detail in rows:
+        print('  %-4s %-36s %s' % ('PASS' if ok else 'FAIL', name, detail))
+    bad = sum(1 for _, ok, _ in rows if not ok)
+    print('%s: %s' % (title, 'PASS' if not bad else 'FAIL (%d of %d criteria failed)' % (bad, len(rows))))
+    return not bad
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('cmd', choices=('growth', 'sweep-opening', 'selfplay', 'sweep-combat'))
@@ -265,12 +324,16 @@ def main(argv=None):
     ap.add_argument('--jobs', type=int, default=1)
     ap.add_argument('--telemetry', action='store_true')
     ap.add_argument('--opening', default='', help='k_root=..,k_long=..,k_short=.. for sweep-combat')
+    ap.add_argument('--gates', default='', help='ac2 (growth); ac3,ac4 or ac3mix (selfplay)')
     a = ap.parse_args(argv)
     uniform, corner = uniform_starts(a.starts, a.seed), corner_starts(a.corner, a.seed)
+    gates = set(filter(None, a.gates.split(',')))
     if a.cmd == 'growth':
         table = growth_table(policies.split_specs(a.policies), uniform, corner, a.ticks or 100, a.jobs)
         print_growth(table, 'solo growth: %d uniform + %d corner/edge starts, seed %d' % (len(uniform), len(corner),
                                                                                          a.seed))
+        if 'ac2' in gates:
+            print_gates('AC-2 solo growth', ac2_gates(table))
     elif a.cmd == 'sweep-opening':
         grid = [(10, 8, 3)] + [g for g in ((kr, kl, ks) for kr in (8, 10) for kl in (8, 9, 10) for ks in (3, 4))
                                if g != (10, 8, 3)]
@@ -281,7 +344,14 @@ def main(argv=None):
     elif a.cmd == 'selfplay':
         base, rows = run_games(policies.split_specs(a.bots), R.parse_seeds(a.seeds), a.ticks or 3000, a.jobs,
                                a.telemetry)
-        print_games(base, rows, aggregate(base, rows))
+        agg = aggregate(base, rows)
+        print_games(base, rows, agg)
+        if 'ac3' in gates:
+            print_gates('AC-3 1v1 paired self-play', ac3_gates(agg))
+        if 'ac3mix' in gates:
+            print_gates('AC-3 4-player slot-rotated mix', ac3_gates(agg, mix=True))
+        if 'ac4' in gates:
+            print_gates('AC-4 economy, refill and instruction telemetry', ac4_gates(agg))
     else:
         grid = [(3, 8)] + [g for g in ((km, rm) for km in (2, 3, 4) for rm in (8, 10)) if g != (3, 8)]
         sep = ',' if a.opening else ''
