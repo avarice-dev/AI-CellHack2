@@ -1490,8 +1490,8 @@ doctrine = make_doctrine()
 # Memory: [0] bearing, [1] steps left, [2] MEM_FLAGS (bit 0 init, bits 1-2 rotation 1 CW / 3 CCW, bit 3 root's
 # first child pending), [3] reserved 0, [4..7] (x | y << 16) + 1 of the square last split from, [8] e0,
 # [9..12] underflow pad, [13 + e] slot(e) for e = 0..49, [63] slot 50 (always 0).
-DYSPHORIA_K_ROOT, DYSPHORIA_K_LONG, DYSPHORIA_K_SHORT = 10, 8, 3   # REQ-003; locked by plan Task 2 (TS-1)
-DYSPHORIA_K_MAX = 3                       # REQ-004; locked by plan Task 2 (TS-1)
+DYSPHORIA_K_ROOT, DYSPHORIA_K_LONG, DYSPHORIA_K_SHORT = 10, 9, 3   # REQ-003; locked by plan Task 2 (TS-1)
+DYSPHORIA_K_MAX = 2                       # REQ-004; locked by plan Task 2 (TS-1)
 DYSPHORIA_REFILL_MIN = 8                  # REQ-004; locked by plan Task 2 (TS-1)
 DYSPHORIA_THREAT_MIN = 16
 DYSPHORIA_HOLD_MIN = 10                   # diagonal prey hold: split at once from this energy
