@@ -1484,9 +1484,277 @@ def make_doctrine(k_long=DOCTRINE_K_LONG, k_short=DOCTRINE_K_SHORT, hold_min=DOC
 
 
 doctrine = make_doctrine()
+
+
+# ---- Dysphoria (plans/siectf-dethrone/build/requirements.md REQ-001..REQ-008) ---------------------------------
+# Memory: [0] bearing, [1] steps left, [2] MEM_FLAGS (bit 0 init, bits 1-2 rotation 1 CW / 3 CCW, bit 3 root's
+# first child pending), [3] reserved 0, [4..7] (x | y << 16) + 1 of the square last split from, [8] e0,
+# [9..12] underflow pad, [13 + e] slot(e) for e = 0..49, [63] slot 50 (always 0).
+DYSPHORIA_K_ROOT, DYSPHORIA_K_LONG, DYSPHORIA_K_SHORT = 10, 8, 3   # REQ-003; locked by plan Task 2 (TS-1)
+DYSPHORIA_K_MAX = 3                       # REQ-004; locked by plan Task 2 (TS-1)
+DYSPHORIA_REFILL_MIN = 8                  # REQ-004; locked by plan Task 2 (TS-1)
+DYSPHORIA_THREAT_MIN = 16
+DYSPHORIA_HOLD_MIN = 10                   # diagonal prey hold: split at once from this energy
+DYSPHORIA_T_NOFEED = 120                  # REQ-005 global zero-feed gate
+DYSPHORIA_FEED_MIN, DYSPHORIA_FEED_CEIL, DYSPHORIA_FEED_MARGIN = 8, 47, 3
+DYSPHORIA_FULL = (48, 49, 50)             # the asm pre-gate's kE48/kE49/kE50 lanes (structural: FEED_CEIL is 47)
+DYSPHORIA_LIFT_DONOR_MIN, DYSPHORIA_LIFT_LO, DYSPHORIA_LIFT_HI = 6, 46, 49
+DYSPHORIA_HOLD_FLOOR = 48
+DYSPHORIA_RING = {UP: (2, 6, 8), RIGHT: (8, 14, 18), DOWN: (16, 18, 22), LEFT: (6, 10, 16)}
+DYSPHORIA_RING_SQUARES = (2, 6, 8, 10, 14, 16, 18, 22)
+DYSPHORIA_PLUS2 = (2, 14, 22, 10)         # view index two squares out UP, RIGHT, DOWN, LEFT
+DYSPHORIA_PICK_N = 17                     # shl .. ret of the shared +2-lane pick
+_DYS_ORDER = (UP, RIGHT, DOWN, LEFT)
+
+
+def _dysphoria_pick(c, start):
+    """gen_dogma.dir_pick semantics: clockwise from start, first direction with +1 and +2 empty, else first +1."""
+    ortho = [c[VIEW_DIR[d]] == CELL_EMPTY for d in range(4)]
+    for k in range(4):
+        d = (start + k) & 3
+        if ortho[d] and c[DYSPHORIA_PLUS2[d]] == CELL_EMPTY:
+            return d
+    for k in range(4):
+        d = (start + k) & 3
+        if ortho[d]:
+            return d
+    return start
+
+
+def _dysphoria_orient(view):
+    """Tick-0 wall orientation: (bear, rot, n, j) exactly as the asm `orient:` block counts them."""
+    dU, dL = view.y & 0xFFFF, view.x & 0xFFFF
+    dR = ((view.w & 0xFFFF) - dL - 1) & 0xFFFFFFFF
+    dD = ((view.h & 0xFFFF) - dU - 1) & 0xFFFFFFFF
+    n, j = 12, 0                                     # 3 movzx + sub/dec + movzx/sub/dec + xor/mov + cmp/jbe
+    bear, best = UP, dU
+    if dR > best:
+        bear, best, n = RIGHT, dR, n + 2
+    else:
+        j += 1
+    n += 2                                           # cmp r11d, edx / jbe .o_l
+    if dD > best:
+        bear, best, n = DOWN, dD, n + 2
+    else:
+        j += 1
+    n += 2                                           # cmp r8d, edx / jbe .o_rot
+    if dL > best:
+        bear, n = LEFT, n + 1
+    else:
+        j += 1
+    n += 3                                           # mov edx, 1 / cmp r9d, 1 / je .o_r1
+    if bear == RIGHT:
+        n, j, cw = n + 2, j + 2, dD >= dU            # je taken; cmp r11d, eax / jmp (taken)
+    elif bear == UP:
+        n, j, cw = n + 3, j + 1, dR >= dL            # ja (not taken); cmp r10d, r8d / jmp (taken)
+    elif bear == DOWN:
+        n, j, cw = n + 5, j + 2, dL >= dR            # ja taken; cmp/je (not taken); cmp r8d, r10d / jmp
+    else:
+        n, j, cw = n + 4, j + 2, dU >= dD            # ja taken; cmp/je (taken); cmp eax, r11d
+    n += 1                                           # jae .o_store
+    if cw:
+        j, rot = j + 1, 1
+    else:
+        n, rot = n + 1, 3                            # mov edx, 3
+    n, j = n + 4, j + 1                              # lea / mov [2] / mov [0] / jmp oriented
+    return bear, rot, n, j
+
+
+def _dysphoria_arm(mem, e0, d, te, k_max):
+    """arm: [8] = e0; the 16-byte pattern row (d, k) at slots e0 - 4 .. e0 + 11 (bytes > 63 dropped); slot 50 = 0."""
+    k = max(0, min(k_max, ((te & 63) + 1) // 2 - 1))
+    mem[MISFORTUNE_E0] = e0 & 0xFF
+    for jj in range(16):
+        b = 9 + e0 + jj
+        if b < 64:
+            mem[b] = (ACT_EAT + d) if (k > 0 and (jj - 4) % 2 == 0 and jj - 4 <= 2 * k) else 0
+    mem[63] = 0
+
+
+def make_dysphoria(k_root=DYSPHORIA_K_ROOT, k_long=DYSPHORIA_K_LONG, k_short=DYSPHORIA_K_SHORT,
+                   k_max=DYSPHORIA_K_MAX, refill_min=DYSPHORIA_REFILL_MIN):
+    """n = every executed instruction; j = taken jumps among them (indirect/unconditional jumps always count);
+    returns (action, n, n - j) like every other cell in this file.  Mirrors cells/dysphoria.asm instruction by
+    instruction (cells/check_cells.py diff_dysphoria proves it)."""
+    threat_min, hold_min, t_nofeed = DYSPHORIA_THREAT_MIN, DYSPHORIA_HOLD_MIN, DYSPHORIA_T_NOFEED
+    feed_min, feed_ceil, feed_margin = DYSPHORIA_FEED_MIN, DYSPHORIA_FEED_CEIL, DYSPHORIA_FEED_MARGIN
+    lift_min, lift_lo, lift_hi, hold_floor = (DYSPHORIA_LIFT_DONOR_MIN, DYSPHORIA_LIFT_LO, DYSPHORIA_LIFT_HI,
+                                              DYSPHORIA_HOLD_FLOOR)
+
+    def dysphoria(view, mem):
+        c, e, en = view.cells, view.energy, view.energies
+        a = mem[13 + e] if 0 <= e <= 50 else 0
+        if a:
+            return a, 2, 1                                   # or al, [slot] / jnz EXIT_ADDR (taken)
+        misfortune_prefix(mem)
+        enemies = [d for d in range(4) if c[VIEW_DIR[d]] == CELL_ENEMY]
+        if enemies:
+            d = _sprint_bite(enemies)
+            _dysphoria_arm(mem, e, d, en[VIEW_DIR[d]], k_max)
+            return ACT_EAT + d, 17, 15                       # 9 + mov [e0] / jmp [arm_tbl] + 6-insn stub
+        n, j = 9, 0
+        empty = [d for d in SPRINT_SPLIT_PRIO if c[VIEW_DIR[d]] == CELL_EMPTY]
+        freed = [d for d in empty if any(c[i] == CELL_ENEMY for i in SCOURGE_FREED_BY[d])]
+        act = ACT_SPLIT + (freed or empty)[0] if empty else 0
+        n += 6                                               # gate 1: movdqu, pcmpeqb, pmovmskb, mov, cmp, jae
+        if empty and e >= (min(refill_min, threat_min) if freed else threat_min):
+            j += 1
+            return act, n, n - j                             # 15
+        n += 2                                               # test al, al / jz boxed
+        if not empty:
+            j += 1
+            n += 2                                           # cmp dword [VIEW_TICK], T_NOFEED / jb rest
+            if view.tick < t_nofeed:
+                j, n = j + 1, n + 2
+                return ACT_REST, n, n - j                    # 21
+            friends = [d for d in _DYS_ORDER if c[VIEW_DIR[d]] == CELL_FRIEND]
+            n += 5                                           # movdqu, pcmpeqb, pmovmskb, test, jz rest
+            if not friends:
+                j, n = j + 1, n + 2
+                return ACT_REST, n, n - j                    # 26
+            n += 2                                           # cmp esi, FEED_MIN / jb ring
+            if e < feed_min:
+                j += 1
+            else:
+                n += 12                                      # pre-gate: movdqu, 2 movdqa, 3 pcmpeqb, 2 por,
+                if not [d for d in friends if en[VIEW_DIR[d]] not in DYSPHORIA_FULL]:   # pmovmskb, xor, and, jz
+                    j += 1
+                else:
+                    n += 2                                   # mov r8d, 255 / mov eax, ACT_REST
+                    best, act2 = 255, ACT_REST
+                    for d in _DYS_ORDER:
+                        if c[VIEW_DIR[d]] != CELL_FRIEND:
+                            n, j = n + 2, j + 1              # cmp / jne (taken)
+                        elif en[VIEW_DIR[d]] >= best:
+                            n, j = n + 5, j + 1              # cmp, jne, movzx, cmp, jae (taken)
+                        else:
+                            n += 7                           # ... jae (not taken), mov r8d, mov al
+                            best, act2 = en[VIEW_DIR[d]], ACT_FEED + d
+                    n += 2                                   # cmp r8d, FEED_CEIL / ja ring
+                    if best > feed_ceil:
+                        j += 1
+                    else:
+                        n += 3                               # lea r9d, [r8 + MARGIN] / cmp esi, r9d / jb ring
+                        if e < best + feed_margin:
+                            j += 1
+                        else:
+                            n += 1                           # ret: Priority 1
+                            return act2, n, n - j
+            n += 15                                          # ring: 2 movdqu, 2 movdqa, 4 pcmpeqb, 2 por,
+            enemy_ring = {sq for sq in DYSPHORIA_RING_SQUARES if c[sq] == CELL_ENEMY}   # 2 pmovmskb, mov, or, jz
+            empty_ring = {sq for sq in DYSPHORIA_RING_SQUARES if c[sq] == CELL_EMPTY}
+            if not enemy_ring and not empty_ring:
+                j, n = j + 1, n + 2
+                return ACT_REST, n, n - j                    # deep interior
+            n += 2                                           # cmp esi, LIFT_DONOR_MIN / jb hold
+            if e < lift_min:
+                j += 1
+            else:
+                n += 2                                       # test r11d, r11d / jz hold
+                if not empty_ring:
+                    j += 1
+                else:
+                    for d in _DYS_ORDER:
+                        n += 2                               # test r11d, mask / jz
+                        if not empty_ring.intersection(DYSPHORIA_RING[d]):
+                            j += 1
+                            continue
+                        n += 4                               # movzx, sub, cmp, ja
+                        if not lift_lo <= en[VIEW_DIR[d]] <= lift_hi:
+                            j += 1
+                            continue
+                        n += 2                               # mov al, ACT_FEED + d / ret: Priority 2
+                        return ACT_FEED + d, n, n - j
+            n += 2                                           # hold: test r10d, r10d / jz rest
+            if not enemy_ring:
+                j, n = j + 1, n + 2
+                return ACT_REST, n, n - j
+            for d in _DYS_ORDER:
+                n += 2                                       # test r10d, mask / jz
+                if not enemy_ring.intersection(DYSPHORIA_RING[d]):
+                    j += 1
+                    continue
+                n += 2                                       # test r11d, mask / jnz
+                if empty_ring.intersection(DYSPHORIA_RING[d]):
+                    j += 1
+                    continue
+                n += 3                                       # movzx, cmp, jb
+                if en[VIEW_DIR[d]] < hold_floor:
+                    j += 1
+                    continue
+                n += 2                                       # mov al, ACT_EAT + d / ret: Priority 3
+                return ACT_EAT + d, n, n - j
+            n += 2                                           # mov al, ACT_REST / ret
+            return ACT_REST, n, n - j
+        n += 8                                               # diagonal scan
+        if any(c[i] == CELL_ENEMY for i in DOCTRINE_NEAR):
+            j += 1
+            mem[1] = 0
+            n += 2                                           # mov byte [1], 0 / cmp esi, HOLD_MIN
+            if e >= hold_min:
+                j, n = j + 1, n + 1
+                return act, n, n - j
+            n += 3                                           # jae (not taken); rest
+            return ACT_REST, n, n - j
+        n += 4                                               # mov ecx, [VIEW_X] / inc ecx / cmp byte [1], 0 / je
+        tag = (((view.x & 0xFFFF) | (view.y & 0xFFFF) << 16) + 1) & 0xFFFFFFFF
+        here = int.from_bytes(mem[4:8], 'little') == tag
+        if mem[1] != 0:
+            n += 2                                           # cmp ecx, [4] / je settled
+            if not here:
+                n += 5                                       # movzx, and, movzx, cmp, jne walk_end
+                bear = mem[0] & 3
+                if c[VIEW_DIR[bear]] == CELL_EMPTY:
+                    mem[1] = (mem[1] - 1) & 0xFF
+                    n += 3                                   # dec, lea, ret
+                    return ACT_MOVE + bear, n, n - j         # 39, no taken jump
+                j += 1
+                mem[1] = 0
+                n += 1                                       # walk_end: mov byte [1], 0
+            else:
+                j += 1
+        else:
+            j += 1
+        n += 2                                               # settled: cmp esi, 5 / jb rest
+        if e < SPRINT_SPLIT_MIN:
+            j, n = j + 1, n + 2
+            return ACT_REST, n, n - j
+        n += 2                                               # test byte [2], 1 / jz orient
+        if not mem[2] & 1:
+            j += 1
+            bear, rot, on, oj = _dysphoria_orient(view)
+            n, j = n + on, j + oj
+            mem[2] = (2 * rot + 9) & 0xFF                    # init | rot << 1 | root-spoke bit 3
+            mem[0] = bear
+        bear = mem[0] & 3
+        n += 5                                               # movzx, and, mov r11d, cmp ecx, [4], je later
+        if here:
+            j, n = j + 1, n + 4                              # later: movzx, shr, add, and
+            start, steps = (bear + (mem[2] >> 1)) & 3, k_short
+        else:
+            n += 3                                           # mov r11d, K_LONG / test byte [2], 8 / jz pick
+            start = bear
+            if mem[2] & 8:
+                n, j = n + 3, j + 1                          # and byte [2], 0xF7 / mov r11d, K_ROOT / jmp pick
+                mem[2] &= 0xF7
+                steps = k_root
+            else:
+                j += 1
+                steps = k_long
+        d = _dysphoria_pick(c, start)
+        n += DYSPHORIA_PICK_N
+        mem[0], mem[1] = d, steps & 0xFF
+        mem[4:8] = tag.to_bytes(4, 'little')
+        return ACT_SPLIT + d, n, n - j
+    return dysphoria
+
+
+dysphoria = make_dysphoria()
+
+
 FACTORIES = {'covetous': make_covetous, 'scourge': make_scourge, 'contagion': make_contagion,
              'woe': make_woe, 'conceit': make_conceit, 'endemic': make_endemic,
              'complacency': make_complacency, 'schism': make_schism, 'pestilence': make_pestilence,
              'bane': make_bane, 'bane2': make_bane2, 'bane3': make_bane3, 'bane4': make_bane4, 'conviction': make_conviction,
              'penalty': make_penalty, 'misfortune': make_misfortune, 'misfortune2': make_misfortune2, 'depravity': make_depravity, 'dogma': make_dogma,
-             'famine': make_famine, 'doctrine': make_doctrine}
+             'famine': make_famine, 'doctrine': make_doctrine, 'dysphoria': make_dysphoria}
