@@ -1650,6 +1650,308 @@ def diff_doctrine(blob, n_per=300, seed=20261127, out=None):
     return n, mism
 
 
+DYSPHORIA_K = ('kEnemy', 'kRefill', 'kNearLo', 'kNearHi', 'kOpen7', 'kFriendOrtho', 'kE48', 'kE49', 'kE50',
+               'kHoldRingLo', 'kHoldRingHi', 'kEmptyRingLo', 'kEmptyRingHi')
+DYSPHORIA_SYNC = ('K_ROOT', 'K_LONG', 'K_SHORT', 'K_MAX', 'REFILL_MIN', 'THREAT_MIN', 'HOLD_MIN', 'T_NOFEED',
+                  'FEED_MIN', 'FEED_CEIL', 'FEED_MARGIN', 'LIFT_DONOR_MIN', 'LIFT_LO', 'LIFT_HI', 'HOLD_FLOOR')
+
+
+def check_dysphoria(path, blob, syms, lst):
+    """Dysphoria (plans/siectf-dethrone/build/requirements.md REQ-001/REQ-002): generated source, generator
+    constants equal sim/cells_ref DYSPHORIA_*, aligned SSE constants, every table's bytes equal its builder's,
+    one FF 24 C5 arm jump with 4 stubs between arm: and orient:, the T_NOFEED gate inside boxed:, no VIEW_RAND
+    read, byte 3 never written, 0x67 on every esi-indexed operand and no rsi-indexed memory operand."""
+    import gen_dysphoria as D
+    import gen_dogma as DG
+    import gen_covetous as C
+    import gen_scourge as S
+    import gen_misfortune as M
+    import cells_ref
+    src = open(path).read()
+    if src != D.generate():
+        fail('dysphoria.asm differs from gen_dysphoria.generate()')
+    for k in DYSPHORIA_SYNC:
+        if getattr(D, k) != getattr(cells_ref, 'DYSPHORIA_' + k):
+            fail('dysphoria: gen_dysphoria.%s = %r but cells_ref.DYSPHORIA_%s = %r'
+                 % (k, getattr(D, k), k, getattr(cells_ref, 'DYSPHORIA_' + k)))
+    for k in DYSPHORIA_K:
+        if syms[k] % 16:
+            fail('dysphoria %s at 0x%x is not 16-byte aligned' % (k, syms[k]))
+    need = 'cmp\t\tdword [rdi + VIEW_TICK], %d\n\tjb\t\trest' % D.T_NOFEED
+    if need not in src or src.index(need) < src.index('\nboxed:\n'):
+        fail('dysphoria: the T_NOFEED %d gate must exist and sit inside boxed:' % D.T_NOFEED)
+    if 'VIEW_RAND' in src.split('; ---- constants')[0].split('\nstart:\n', 1)[1]:
+        fail('dysphoria: reads VIEW_RAND (the random 8-step scout rule is removed, REQ-003)')
+    if 'CELLMEM_BASE + 3]' in src:
+        fail('dysphoria: byte 3 (MEM_SPARE) must stay reserved')
+
+    def tb(name, n):
+        o = syms[name] - CODE_BASE
+        return blob[o:o + n]
+    want = {'k16_tbl': bytes(D.k_of(te) * 16 for te in range(256)),
+            'pat1_tbl': b''.join(M.pattern_row(d, k) for d in range(4) for k in range(D.K_MAX + 1)),
+            'arm_tbl': b''.join(struct.pack('<Q', syms['arm_' + n.lower()]) for n in D.ARM_STUBS),
+            'dir_idx': bytes(D.IDX), 'd2_tbl': bytes(DG.D2_TBL),
+            'open_lo': bytes(DG.open_lo(m) for m in range(256)), 'open_hi': bytes(DG.open_hi(m) for m in range(256)),
+            'dir_pick_tbl': bytes(DG.dir_pick(i) for i in range(1024))}
+    for tname, w in want.items():
+        if tb(tname, len(w)) != w:
+            fail('dysphoria %s bytes differ from the generator' % tname)
+    bt = blob[syms['bite_tbl'] - CODE_BASE:syms['bite_tbl_end'] - CODE_BASE]
+    want_bt = bytearray(len(bt))
+    for m, a in C.bite_table().items():
+        want_bt[m] = a
+    if bytes(bt) != bytes(want_bt):
+        fail('dysphoria bite_tbl bytes differ from gen_covetous.bite_table()')
+    act, thr = S.refill_tables(refill_min=D.REFILL_MIN, threat_min=D.THREAT_MIN)
+    at = blob[syms['act_tbl'] - CODE_BASE:syms['act_tbl_end'] - CODE_BASE]
+    tt = blob[syms['thr_tbl'] - CODE_BASE:syms['thr_tbl_end'] - CODE_BASE]
+    want_at, want_tt = bytearray(len(at)), bytearray([255] * len(tt))
+    for m, a in act.items():
+        want_at[m] = a
+    for m, v in thr.items():
+        want_tt[m] = v
+    if bytes(at) != bytes(want_at) or bytes(tt) != bytes(want_tt):
+        fail('dysphoria act_tbl / thr_tbl bytes differ from gen_scourge.refill_tables(REFILL_MIN %d)' % D.REFILL_MIN)
+    ents = struct.unpack('<4Q', tb('arm_tbl', 32))
+    if len(set(ents)) != 4 or not all(syms['arm'] < e < syms['orient'] for e in ents):
+        fail('dysphoria arm_tbl entries are not 4 distinct stubs between arm: and orient:')
+    jm, esi_lines = [], 0
+    for line in open(lst):
+        parts = line.rstrip('\n').split(None, 3)
+        if len(parts) < 4:
+            continue
+        code = parts[3].split(';', 1)[0]
+        if code.split()[:1] == ['jmp'] and 'arm_tbl' in code:
+            jm.append(parts)
+        m = re.search(r'\[([^\]]*)\]', code)
+        if not m:
+            continue
+        ops = m.group(1).lower()
+        if re.search(r'\besi\b', ops):
+            esi_lines += 1
+            if not parts[2].upper().startswith('67'):
+                fail('dysphoria: esi-indexed operand without the 0x67 prefix: %r' % line.strip())
+        if re.search(r'\brsi\b', ops) and not code.strip().lower().startswith('lea'):
+            fail('dysphoria: rsi-indexed memory operand: %r' % line.strip())
+    if len(jm) != 1 or 'FF24C5' not in jm[0][2].upper():
+        fail('dysphoria arm: indirect jump is not exactly one FF 24 C5: %r' % jm)
+    print('  esi-indexed operands: %d, all 0x67; K_ROOT %d K_LONG %d K_SHORT %d K_MAX %d REFILL_MIN %d T_NOFEED %d'
+          % (esi_lines, D.K_ROOT, D.K_LONG, D.K_SHORT, D.K_MAX, D.REFILL_MIN, D.T_NOFEED))
+
+
+def _dys_board_view(x, y, w, h, energy=10):
+    """Empty board around (x, y): off-board squares are CELL_WALL (the tick-0 orientation view)."""
+    cells = [3 if not (0 <= x + i % 5 - 2 < w and 0 <= y + i // 5 - 2 < h) else 0 for i in range(25)]
+    cells[12] = 1
+    ens = [0] * 25
+    ens[12] = energy
+    return cells, ens
+
+
+def _dys_boxed_view(rng, friends, energies, ring_enemies=(), ring_empties=()):
+    """Boxed: orthogonal squares friend (energies[d]) or wall, never empty/enemy; ring squares forced enemy/empty
+    as listed, else friend/wall; the 12 squares the boxed path never reads are random."""
+    idx = (7, 13, 17, 11)
+    cells = [rng.choice((0, 1, 2, 3)) for _ in range(25)]
+    ens = [rng.randint(1, 50) if c in (1, 2) else 0 for c in cells]
+    cells[12], ens[12] = 1, 0
+    for d in range(4):
+        cells[idx[d]] = 1 if d in friends else 3
+        ens[idx[d]] = energies[d] if d in friends else 0
+    for sq in (2, 6, 8, 10, 14, 16, 18, 22):
+        if sq in ring_enemies:
+            cells[sq], ens[sq] = 2, 20
+        elif sq in ring_empties:
+            cells[sq], ens[sq] = 0, 0
+        else:
+            cells[sq] = rng.choice((1, 1, 3))
+            ens[sq] = rng.randint(1, 50) if cells[sq] == 1 else 0
+    return cells, ens
+
+
+def diff_dysphoria(blob, n_per=400, seed=20261130, out=None, quiet=False):
+    """Dysphoria vs sim/cells_ref.make_dysphoria() on action, instruction count and memory bytes 0..63:
+    random views x random memory for e 0..50; an exhaustive arm sweep (4 directions x te 0..255 x 4 energies);
+    a diagonal-threat sweep; every tick-0 orientation on 64x64 and 32x48 boards; a walker/settled/later-child
+    sweep (bearing x steps x flags x position matching (x | y << 16) + 1 or not); and boxed sweeps (friend subsets
+    x ticks around T_NOFEED x donor/friend energies; gradient margin donor - target in {2, 3, 4} and FEED_CEIL;
+    every ring square empty / enemy / both x friend energies 45..50 x donors around LIFT_DONOR_MIN; Lift vs Hold
+    priority).  Returns (cases, mismatches); quiet=True never calls fail() (planted-mutant runs)."""
+    import random
+    import itertools
+    import collections
+    import cells_ref
+    pol = cells_ref.make_dysphoria()
+    r = Runner(blob)
+    rng = random.Random(seed)
+    n = mism = 0
+    maxn = collections.Counter()
+    report = (lambda m: None) if quiet else fail
+
+    def one(cells, ens, tick, pos, energy, mem, label, wh=(64, 64)):
+        nonlocal n, mism
+        rand = rng.getrandbits(8)
+        v = V()
+        v.cells, v.energy, v.tick, v.energies, v.rand = cells, energy, tick, ens, rand
+        v.x, v.y, v.w, v.h = pos[0], pos[1], wh[0], wh[1]
+        mref = bytearray(mem)
+        want = pol(v, mref)[:2]
+        got = r.call(view_bytes(tick, energy, cells, ens, (pos[0], pos[1], wh[0], wh[1]), rand=rand), energy,
+                     mem=bytes(mem), reset_all=True)
+        gmem = bytes(r.uc.mem_read(CELLMEM_BASE, 64))
+        n += 1
+        maxn[label] = max(maxn[label], want[1])
+        if got != want or gmem != bytes(mref):
+            mism += 1
+            if mism <= 10:
+                report('dysphoria diff %s e=%d cells=%s ens=%s tick=%d pos=%s wh=%s mem=%s: asm %s %s ref %s %s'
+                       % (label, energy, cells, ens, tick, pos, wh, bytes(mem).hex(), got, gmem.hex(), want,
+                          bytes(mref).hex()))
+
+    for energy in range(51):                                     # random views x random memory
+        for jj in range(n_per):
+            kind = ('bite', 'boxed', 'open', 'any')[jj % 4]
+            cells, ens, tick, pos = _mis_view(rng, kind, energy)
+            one(cells, ens, rng.choice((tick, 0, 119, 120)), pos, energy, _mis_mem(rng, energy, pos), kind)
+    for d in range(4):                                           # arm sweep
+        for te in range(256):
+            for energy in (0, 7, 25, 50):
+                cells, ens = [0] * 25, [0] * 25
+                cells[12], cells[(7, 13, 17, 11)[d]] = 1, 2
+                ens[(7, 13, 17, 11)[d]], ens[12] = te, energy
+                mem = bytearray(rng.getrandbits(8) for _ in range(64))
+                mem[13 + energy] = 0
+                one(cells, ens, 500, (30, 31), energy, mem, 'arm sweep')
+    for energy in range(4, 17):                                  # diagonal-threat sweep
+        for tick in (0, 50, 120, 2980):
+            for sq in (6, 8, 16, 18):
+                for steps in (0, 3):
+                    cells, ens = [0] * 25, [0] * 25
+                    cells[12], cells[sq], ens[sq], ens[12] = 1, 2, 20, energy
+                    mem = bytearray(64)
+                    mem[1] = steps
+                    one(cells, ens, tick, (30, 31), energy, mem, 'threat sweep')
+    for w, h in ((64, 64), (32, 48)):                            # every tick-0 orientation
+        for y in range(h):
+            for x in range(w):
+                cells, ens = _dys_board_view(x, y, w, h)
+                one(cells, ens, 0, (x, y), 10, bytearray(64), 'orient sweep', wh=(w, h))
+    for _ in range(8000):                                        # walker / settled / later-child sweep
+        energy = rng.randint(4, 16)
+        while True:
+            cells = [rng.choice((0, 0, 1, 1, 1, 3)) for _ in range(25)]
+            cells[12] = 1
+            if any(cells[i] == 0 for i in (7, 13, 17, 11)):
+                break
+        ens = [rng.randint(1, 50) if c == 1 else 0 for c in cells]
+        ens[12] = energy
+        pos = (rng.randint(0, 63), rng.randint(0, 63))
+        mem = bytearray(rng.getrandbits(8) for _ in range(64))
+        mem[13 + energy] = 0
+        mem[1] = rng.choice((0, 0, 1, 3, 8, 10))
+        mem[2] = rng.choice((0, 1, 3, 7, 11, 15, rng.getrandbits(8)))
+        if rng.random() < 0.5:
+            mem[4:8] = struct.pack('<I', (pos[0] | pos[1] << 16) + 1)
+        one(cells, ens, rng.choice((0, 50, 500, 2980)), pos, energy, mem, 'walker sweep')
+    for nf in range(5):                                          # boxed: friend subsets x ticks x energies
+        for friends in itertools.combinations(range(4), nf):
+            for tick in (0, 119, 120, 121, 2980):
+                for energy in (0, 5, 6, 7, 8, 9, 48, 50):
+                    for fe in (0, 30, 44, 45, 46, 47, 48, 49, 50):
+                        cells, ens = _dys_boxed_view(rng, friends, [fe] * 4)
+                        mem = bytearray(64)
+                        one(cells, ens, tick, (rng.randint(0, 63), rng.randint(0, 63)), energy, mem, 'boxed sweep')
+    for d in range(4):                                           # gradient margin + FEED_CEIL
+        for target in range(0, 50):
+            for delta in (2, 3, 4):
+                energy = target + delta
+                if energy > 50:
+                    continue
+                fe = [50] * 4
+                fe[d] = target
+                cells, ens = _dys_boxed_view(rng, (0, 1, 2, 3), fe)
+                one(cells, ens, 2980, (30, 31), energy, bytearray(64), 'margin sweep')
+    for sq in (2, 6, 8, 10, 14, 16, 18, 22):                     # Lift / Hold over every ring square
+        partner = {2: 6, 6: 8, 8: 2, 10: 6, 14: 8, 16: 18, 18: 22, 22: 16}[sq]   # another square of a shared ring
+        for kind in ('empty', 'enemy', 'both'):
+            enem = {sq} if kind in ('enemy', 'both') else set()
+            empt = {sq} if kind == 'empty' else ({partner} if kind == 'both' else set())
+            for fe in (45, 46, 47, 48, 49, 50):
+                for energy in (5, 6, 7, 48, 50):
+                    cells, ens = _dys_boxed_view(rng, (0, 1, 2, 3), [fe] * 4, enem, empt)
+                    one(cells, ens, 2980, (30, 31), energy, bytearray(64), 'ring sweep')
+    own = {0: 2, 1: 14, 2: 22, 3: 10}                            # each direction's exclusive ring square
+    for nf in range(1, 5):                                       # Lift vs Hold priority
+        for dirs in itertools.combinations(range(4), nf):
+            for lift_dir in (None,) + dirs:
+                enem = {own[d] for d in dirs if d != lift_dir}
+                empt = {own[lift_dir]} if lift_dir is not None else set()
+                fe = [48 if d != lift_dir else 47 for d in range(4)]
+                cells, ens = _dys_boxed_view(rng, (0, 1, 2, 3), fe, enem, empt)
+                one(cells, ens, 2980, (30, 31), 48, bytearray(64), 'priority sweep')
+    line = '  dysphoria unicorn diff: %d cases, %d mismatches (action, count, memory 0..63)' % (n, mism)
+    mx = '  max count per sweep: ' + ', '.join('%s %d' % kv for kv in sorted(maxn.items()))
+    if not quiet:
+        print(line)
+        print(mx)
+        if n < 40000:
+            fail('dysphoria: only %d Unicorn cases (REQ-007 needs >= 40,000)' % n)
+        if max(maxn.values()) >= 150:
+            fail('dysphoria: a path reaches %d instructions (REQ-001 needs < 150)' % max(maxn.values()))
+        if out:
+            with open(out, 'w', newline='\n') as f:
+                f.write(line + '\n' + mx + '\n')
+    return n, mism
+
+
+DYSPHORIA_MUTANTS = (                       # (name, source transform); every one must be caught
+    ('orient: rotation always CW', lambda D, s: s.replace('\tmov\t\tedx, 3\n', '\tmov\t\tedx, 1\n', 1)),
+    ('orient: dR wins ties with dU', lambda D, s: s.replace('\tjbe\t\t.o_d', '\tjb\t\t.o_d', 1)),
+    ('position tag not +1', lambda D, s: s.replace('\tinc\t\tecx', '\ttest\t\tecx, ecx', 1)),
+    ('gradient margin 3 -> 2', lambda D, s: s.replace('lea\t\tr9d, [r8 + 3]', 'lea\t\tr9d, [r8 + 2]', 1)),
+    ('T_NOFEED 120 -> 100', lambda D, s: s.replace('dword [rdi + VIEW_TICK], 120', 'dword [rdi + VIEW_TICK], 100', 1)),
+    ('empty-ring lift disabled', lambda D, s: s.replace('test\t\tr11d, r11d\n\tjz\t\thold',
+                                                        'test\t\tr11d, r11d\n\tjmp\t\thold', 1)),
+    ('hold ignores the empty-ring gate', lambda D, s: s.replace('\tjnz\t\t.n_hup\n', '', 1)),
+    ('slot 50 not cleared (UP stub)', lambda D, s: s.replace('\tmov\t\tbyte [abs CELLMEM_BASE + 63], 0',
+                                                             '\tcmp\t\tbyte [abs CELLMEM_BASE + 63], 0', 1)),
+    ('K_MAX + 1', lambda D, s: D.generate(k_max=D.K_MAX + 1)),
+    ('REFILL_MIN + 2', lambda D, s: D.generate(refill_min=D.REFILL_MIN + 2)),
+)
+
+
+def _build_variant(src, name):
+    """Assemble a variant like assemble() but silently: (blob) or raise RuntimeError."""
+    os.makedirs(BUILD, exist_ok=True)
+    full, out = os.path.join(BUILD, name + '.full.asm'), os.path.join(BUILD, name + '.bin')
+    with open(full, 'wb') as f:
+        f.write(b'bits 64\norg 0x00100000\ndefault rel\n' + open(INC, 'rb').read() + b'\n' + src.encode())
+    r = subprocess.run(['nasm', '-f', 'bin', '-o', out, full], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr)
+    return open(out, 'rb').read()
+
+
+def mutants_dysphoria():
+    """REQ-007: each planted mutant must assemble-fail, fault, or produce >= 1 Unicorn mismatch."""
+    import gen_dysphoria as D
+    base = D.generate()
+    for name, mut in DYSPHORIA_MUTANTS:
+        src = mut(D, base)
+        if src == base:
+            fail('dysphoria mutant %r: pattern not found (generator changed?)' % name)
+            continue
+        try:
+            _, mism = diff_dysphoria(_build_variant(src, 'dysphoria_mut'), n_per=20, quiet=True)
+            caught, detail = mism > 0, '%d mismatches' % mism
+        except Exception as ex:                       # assemble failure or Unicorn fault: also a catch
+            caught, detail = True, 'raised %s' % type(ex).__name__
+        print('  mutant %-34s: %s (%s)' % (name, 'CAUGHT' if caught else 'NOT CAUGHT', detail))
+        if not caught:
+            fail('dysphoria planted mutant %r was not caught' % name)
+
+
 def main():
     files = sorted(os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith('.asm'))
     files += sorted(os.path.join(HERE, 'calib', f) for f in os.listdir(os.path.join(HERE, 'calib'))
@@ -1863,6 +2165,13 @@ def main():
                 odir = os.path.join(ROOT, 'sim', 'out', 'doctrine', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_doctrine(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
+        elif name == 'dysphoria':
+            check_dysphoria(p, blob, syms, lst)
+            if have_uc:
+                odir = os.path.join(ROOT, 'sim', 'out', 'dysphoria', 'asm')     # git-ignored
+                os.makedirs(odir, exist_ok=True)
+                diff_dysphoria(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
+                mutants_dysphoria()
         elif name == 'dogma':
             import test_dogma
             test_dogma.check_dogma(p, blob, syms, lst)
