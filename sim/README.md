@@ -5,7 +5,7 @@ It also reports how many instructions its assembly version would run. The engine
 turn order, as the real game does. The simulator never runs real assembly. `../cells/check_cells.py` checks
 the assembly separately, against the Python references in `cells_ref.py`.
 
-**Status: final.** The simulator is complete and the rules engine matches real replays (`replay_check.py`), though rival models are weak and did not predict ladder results for the last cells. Trust figures and `data/` validation details are in [../architecture/simulator.md](../architecture/simulator.md#how-far-to-trust-it).
+**Status (2026-12-05).** The rules engine was complete on 2026-11-11 and matches real replays (`replay_check.py`). The rival models are weak and did not predict ladder results for the last cells. Runners were added for the last ladder-phase cells, and `dysphoria_bench.py` for the post-ladder Dysphoria build. Trust figures and `data/` validation details are in [../architecture/simulator.md](../architecture/simulator.md#how-far-to-trust-it).
 
 **Local data.** `validate.py`, `treadmill.py`, `replay_check.py`, and the FIT/TEST checks in `tests/test_reference_data.py` read `../data/` (git-ignored and absent from a fresh clone); `tests/test_batch.py`'s `test_validate_set_on_two_matches` reads it too, via `batch.py --set validate`. All other tests use synthetic data. To rebuild `data/`, see [../architecture/data-pulls.md](../architecture/data-pulls.md#doing-your-own-pull).
 
@@ -17,7 +17,7 @@ Spec: `../docs/Rules _ CellHack2.pdf` (ruleset v9), `../docs/Reference _ CellHac
 |---|---|
 | `engine.py` | the rules engine (`Engine`, `View`, constants from cellhack.inc) |
 | `bots.py` | the five open bots, ported line by line from `docs/bots/*.asm`, with exact per-path instruction counts |
-| `cells_ref.py` | Python references of our own asm cells (`sprint` = `../cells/sprint.asm`, exact path counts) |
+| `cells_ref.py` | Python references of every project cell (`sprint`, `covetous` … `dogma`, `famine`, `doctrine`, `dysphoria`; see `FACTORIES`), with exact path counts |
 | `run.py` | CLI: one match or a seed series, summary tables, optional CSV and ASCII snapshots |
 | `rivals.py` | rival policies modelled on ladder replays (see below) |
 | `policies.py` | registry: policy spec string -> function |
@@ -26,14 +26,15 @@ Spec: `../docs/Rules _ CellHack2.pdf` (ruleset v9), `../docs/Reference _ CellHac
 | `validate.py` | re-plays the validation matches of every data pull (real starts) and compares with the replay stats |
 | `baseline.py` | rating and win-share baselines for the winner check (no pull 5 ratings yet) |
 | `ceiling.py` | best possible winner score from extra seeds on TEST (needs a stored seed-0 run) |
-| `growth.py` | solo-colony study of split-direction rules ([designs.md](../docs/archive/designs.md) 10.4) |
+| `growth.py` | solo-colony study of split-direction rules ([designs.md](../docs/archive/designs.md) 11.1) |
 | `replay_check.py` | drives the engine with recorded replay actions and compares every square; `--pull <pull> [ids]` |
 | `misfortune_runner.py`, `misfortune_dump.py`, `armed_children_runner.py`, `hold_off_runner.py` | staged gates, paired gates and trace dumps for the Misfortune cells and their variants (2026-11-13/14) |
 | `dogma_runner.py` | the Dogma gauntlet: solo matrix, 16x16, 64x64 four-player, duels, ablations |
+| `dysphoria_bench.py` | Dysphoria benchmark: solo growth, slot-rotated self-play, telemetry, opening and combat sweeps, `--gates`. E.g. `python3 sim/dysphoria_bench.py selfplay --bots dysphoria,doctrine --seeds 1-8 --ticks 3000 --jobs 3 --telemetry` |
 | `tests/` | unittest suite (`python -m unittest` from this folder) |
 
 ## Running
-```
+```bash
 cd sim
 python -m unittest                                   # all tests
 python run.py                                        # hunter,medic,random,walker; seed 1; 64x64; 3000 ticks
@@ -86,12 +87,13 @@ def my_cell(view, mem):
 Engine API for experiments: `Engine(policies, width, height, seed, max_ticks, start_inset,
 split_child_rounding, cap_mid_tick, self_type, place_start, order_by_alt, start_mode, start_min_dist,
 start_metric, start_positions, start_sampler, stun_keeps_memory, record_events, feed_bonus,
-idle_gain_prob, record_deltas)`,
+idle_gain_prob, record_deltas, record_races)`,
 `add_cell(x, y, colony, energy, mem, age)`, `step()`, `run()`, `ranking()`, `cells()`, `cell_at(x, y)`.
 Per-colony counters of successful actions are always kept: `births` (splits), `deaths`, `stuns`, `moves`,
 `feeds`, `eats_enemy`, `eats_friend` (also in `ranking()`). `record_events=True` adds `bite_first[a][b]`:
 same-tick pairs of successful eats where colony a's eat came before colony b's in turn order (the
-statistic taken from replays).
+statistic taken from replays). `record_races=True` fills `Engine.races` with one row per death
+(`tDeath, deadCol, killerCol, contMask, fillCol, dt, fillKind, fillE`): who refilled the square (used by `treadmill.py`).
 
 ## Policy registry and rivals
 `policies.get(spec)` resolves `name`, `name[k=v,...]` (factory parameters) or `module:function`; run.py
@@ -112,7 +114,7 @@ by giving its module a `FACTORIES` (name -> factory) and/or `POLICIES` dict and 
 No measured rival uses a lock. Every one checks the directions in a fixed order (4 / 6 / >= 8). The lock and
 flat-3 variants are hypotheticals, for comparison only.
 Options: `order=ULRD`, `front=static|flat3|lock`, thresholds (see the factories), e.g. `rpump[pump_min=12]`.
-Speed options (added 2026-11-08). They are off unless a model spec sets them. The pad3 defaults for Aegis, Noob++ and rooby, and Noob+ with `pad=4`, in `validate.py` MODELS set them.
+Speed options (added 2026-11-08). They are off unless a model spec sets them. The `validate.py` MODELS set them ("pad3" mode): Aegis `pad=12`, Noob++ `pad=66` (both `pad_bites_from=1`), rooby `pad=56,pad_bites_from=2`, and Noob+ `pad=4,pad_bites_from=1`.
 - `pad=N` adds N instructions to every non-bite path. With `pad_bites_from=k` it also adds them to bites in check positions >= k. This models slow cells: the match-page average instruction count of rooby, Noob++ and Aegis is 33 to 90, while the models ran about 20.
 - `split_after=k` (ratompush and rpump, static front) does the split check after the first k direction checks. A hole is then refilled in 2k + 13 instructions.
 
@@ -122,7 +124,7 @@ The limit was 2 until 2026-11-08. The run times below were measured with 2 worke
 
 An unattended run is one command. The console prints only the summary path at the end. Output goes to
 `sim/out/` (local only, git-ignored): `<set>-<time>.md` (under 60 lines) and `<set>-<time>.json` (every match).
-```
+```bash
 cd sim                                # from the repo root
 python batch.py --set rivals          # 3 mixes x 8 seeds = 24 full games, about 12-15 min
 python batch.py --set hypothetical    # 2 mixes x 8 seeds = 16 games, about 8-10 min
@@ -138,7 +140,7 @@ Replaying real matches (`validate.py`, `batch.py --set validate`, `treadmill.py`
 - Count the matches with `--set fit`, `--set test` or `--pull` before a long run.
 
 Interactive runs:
-```
+```bash
 python experiments.py --mix sprint,rbrawler,ratompush,walker --seeds 1-8                # 4 workers
 python experiments.py --mix a,b,c,d --mix a,b,c,e --seeds 1-16 --json out.json
 python experiments.py --mix sprint,rbrawler,ratompush,walker --seeds 1-8 --detail        # replay stats
@@ -173,13 +175,18 @@ is unknown).
 
 **Validation pool** (final; set 2026-11-08, pull 5): 135 matches (FIT 90 / TEST 45) in `data/splits/split.json` (`validate.split_sets`). Pulls 2-4 keep their sets (63: FIT 42 / TEST 21, stratified over their own ids); pull 5 (72: FIT 48 / TEST 24) was split by the same rule (`SPLIT_SEED = 20261108`). Results: [../architecture/simulator.md](../architecture/simulator.md#how-far-to-trust-it). New matches: `python validate.py --extend-split` (old entries never change), or pass `--split <file>` on every run.
 
-**Hold-out split** (history; fixed 2026-11-07, before any tuning; `validate.split_sets`): the 36 match ids sorted,
+<details>
+<summary>Hold-out split (history; fixed 2026-11-07, before any tuning; <code>validate.split_sets</code>)</summary>
+
+The 36 match ids sorted,
 every third one (positions 2, 5, 8, ...) is TEST (12: 98797, 98854, 98911, 98989, 99074, 99109, 99134,
 99208, 99239, 99304, 99371, 99420), the other 24 are FIT. Tuning looks at FIT runs only
 (`python validate.py --set fit --workers 3`); TEST is run only to judge. Caveat: the rival fingerprints of
 ladder data s4 are pooled over all replays, TEST ones included. The report ends with the acceptance
 checks (`validate.thresholds`) per set and a fingerprint table (front / interior energy t500/t1000 and
 split mode, real s4 vs sim). "E200 / E1000" in the checks is the colony mean energy of the table.
+
+</details>
 
 ### Treadmill metrics (treadmill.py)
 Late-game targets from pull 3 (docs/evidence/scourge-losses-2026-11-08.md), computed the same way for the real replays
