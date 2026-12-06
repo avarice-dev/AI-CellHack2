@@ -211,7 +211,7 @@ Probe `s_vex_src` showed that a VEX compare reads its destination, not its first
 
 Legacy SSE instructions that read memory need an address that is a multiple of 16, so each constant has `align 16`. The view window can start at any byte, so the cells load it with `movdqu`.
 
-The cells use no loops and no stack. Only Contagion (on its scout path) and Bane v2 use the cell memory. Bane v2 uses it for its dispersal opening and, from v2.1, for its stored bite. These are project speed rules, not game rules. The Reference allows mutable data in the cell memory (`[rdx]`) or on the stack, and the Quick start says "The stack is yours." The Reference names two hazards: writes to the code or view pages, and running off the stack.
+The cells use no loops and no stack. Contagion (on its scout path) and the Bane cells started using the cell memory: Bane v2 for its dispersal opening and, from v2.1, for its stored bite. From Misfortune on, the armed-bite cells keep the bite for each energy e at `[13 + e]` and the energy at the last arming (e0) at `[8]` (`cells/gen_doctrine.py:20-22`); Dogma keeps a bite mask at `[8..15]` and its action at `[16]`. The 2-instruction armed bite only reads the memory. These are project speed rules, not game rules. The Reference allows mutable data in the cell memory (`[rdx]`) or on the stack, and the Quick start says "The stack is yours." The Reference names two hazards: writes to the code or view pages, and running off the stack.
 
 ## How the cells were checked
 
@@ -241,9 +241,14 @@ The checker compares the assembly with the reference on energies 0 to 50, random
 
 Misfortune v2 (AC1, cell 352) was Misfortune v1 plus a checked refill, armed children, no prey hold and a feed pad. It failed on the ladder (1326 after 9 games). This section describes the first v2 build, the checked-refill build (commit 44e50da). Its reference is `make_misfortune2_m2v0` in `sim/cells_ref.py`. After the failure, `cells/gen_misfortune2.py` and `cells/misfortune2.asm` were rebuilt as the live cell 353 (next section). The v1 files stay as they are.
 
+<details>
+<summary>Mechanics of the checked-refill build</summary>
+
 - **Checked refill.** Each bite stores one word at memory byte 2. The word holds SPLIT plus the direction, and the view offset of the bitten square. It comes from the same table lookup as the pattern row (`row4_tbl`, one dword per target energy and direction), so the biting path pays one extra instruction. On every slow path, right after the prefix, the cell reads byte 2. If byte 2 is set, the square in the view is empty and the cell has 12 or more energy, the cell splits into that square at once (13 instructions). Every path clears byte 2 first, so a child starts clean. If the stored square is taken or the cell is too weak, a copy of the bite scan runs next, so a bite does not pay a clear store.
 - **Split hold.** Before, an enemy on a diagonal square held a cell of 5 or more energy. In v2, a cell with 10 or more energy splits at once (`threat:` tests `esi` against 10). Below 10 energy the old hold applies and costs 2 more instructions.
 - **Counts.** Armed bite: 2. First bite: 22. Bite after a stored direction: 26 (square taken) or 28 (energy below 12). Other slow paths: 2 more than v1. A clear without a bite: 8 or 10 more. Cap rule: 80 when nothing is stored.
+
+</details>
 
 The checker (`--only misfortune2`) uses the same method as for v1. It adds a sweep over every stored direction, square occupant and energy.
 
@@ -267,7 +272,7 @@ Depravity (`cells/gen_depravity.py`, cell 363) was a clean-sheet cell. The list 
 
 ## Dogma additions
 
-Dogma (`cells/gen_dogma.py`, `cells/dogma.asm`) was the last build. The binary has 20,682 bytes. The project never uploaded it.
+Dogma (`cells/gen_dogma.py`, `cells/dogma.asm`) was the last build of the ladder phase. The binary has 20,682 bytes. The project never uploaded it.
 
 - **Counter bite.** A 3-instruction bite that answers a stun on a blind tick. The stun still shifts the stored bite mask by one.
 - **Walker opening.** The first child goes 8 squares, later ones 2.
@@ -275,11 +280,23 @@ Dogma (`cells/gen_dogma.py`, `cells/dogma.asm`) was the last build. The binary h
 - **Check.** `check_cells --only dogma` passes. `cells/test_dogma.py` ran 49,023 Unicorn checks with 0 failures, and it caught 8 of 8 planted mutants. Every instruction count met its spec.
 - **Result.** On our own engine it did not beat Misfortune v3, because its 3-instruction bite lost to the 2-instruction bite of v3. See [final-round-2026-11-13-14.md](../docs/archive/reviews/final-round-2026-11-13-14.md), section 5.
 
+## Post-ladder builds (Famine, Doctrine, Dysphoria)
+
+Three later cells, built after the ladder phase, keep Misfortune's 2-instruction armed bite and change what happens on the slower paths. Counts are every executed instruction, including taken jumps and `ret`.
+
+| Cell | What changes at the instruction level | Key path counts | Check |
+|---|---|---|---|
+| Famine (`cells/gen_famine.py`) | Misfortune v3 with the `arm_tbl` first bite, plus two splices: the dummy padding on the Cap B miss path is removed, and the fallback feeding floor rises from `cmp esi, 16` to `cmp esi, 47`. | Armed bite 2, first bite 17, gate 1 15, Cap B hit 80, Cap B miss path 73 down to 48. | `check_cells --only famine`: Unicorn diff of action, count and memory bytes 0 to 63. |
+| Doctrine (`cells/gen_doctrine.py`, `cells/doctrine.asm`) | Cap B is replaced by a cheap boxed-interior path with a global no-feed gate until tick 100 and an enemy-gated hold. | Armed bite 2, first bite 17, gate 1 15, walker 38, boxed before tick 100 21, boxed with no friend 26, hold 41 to 53, up to 80 when a ring enemy sits next to weak friends. | `check_cells --only doctrine`: 27,600+ Unicorn cases, including an exhaustive sweep of the ring-hold branch. |
+| Dysphoria (`cells/gen_dysphoria.py`) | Wall-aware dispersal (`K_ROOT`, `K_LONG`, `K_SHORT` = 10, 9, 3 squares), a gradient-gated boxed economy, and an empty-ring Lift and empty-gated Hold. | Armed bite 2, first bite 17, gate 1 15, boxed before tick 120 21, boxed with no friend 26, walker 39, deep interior 55, every path under 150. | `check_cells --only dysphoria`: at least 40,000 Unicorn cases and planted mutants. |
+
+Doctrine and Dysphoria share one SSE technique. The eight outer-ring squares do not fit in one 16-byte window, so the cell compares two overlapping windows (view idx 0..15 and 9..24), joins the results with `por`, and reads one `pmovmskb`. No two ring squares share a bit, so the merged mask is exact (`ring_mask` in `cells/gen_dysphoria.py`).
+
 ## Known limitations
 
 - The checker cannot show that a cell works on the site. Only the Sandbox and the ladder can.
 - The VEX cells (Woe, Conceit, Endemic) are broken on the site and were never submitted.
-- Dogma and the Depravity hotfix were never on the ladder. Their counts are exact, and their results come from the local engine.
+- Dogma and the Depravity hotfix were never on the ladder, and Famine, Doctrine and Dysphoria have no recorded ladder result. Their counts are exact, and their results come from the local engine.
 
 ## Glossary
 
