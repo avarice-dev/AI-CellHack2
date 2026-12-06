@@ -163,7 +163,7 @@ The site serves the replay of match `<id>` at `/api/matches/<id>/replay`, for a 
 
 - The file must be gzip-compressed. A file that the browser already decompressed starts with the bytes `CHR2`. Compress it with:
 
-  ```
+  ```bash
   python -c "import gzip,shutil,sys; f=sys.argv[1]; g=gzip.open(f+'.gz','wb'); shutil.copyfileobj(open(f,'rb'),g); g.close()" 103747.chr2
   ```
 

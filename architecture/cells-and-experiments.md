@@ -46,7 +46,7 @@ Counts include every executed instruction, taken jumps, and the final `ret` (Ref
 | Queued bite | 3 | Conviction, Penalty |
 | Counter bite | 3 | Dogma |
 | Gate 1 (refill or split at energy 16 or more) | 15 | Misfortune, Depravity, Dogma, Famine, Doctrine, Dysphoria |
-| Boxed, no orthogonal friend | 26 (21 before the zero-feed gate opens at tick 100) | Doctrine, Dysphoria |
+| Boxed, no orthogonal friend | 26 (21 before the zero-feed gate opens: tick 100 in Doctrine, 120 in Dysphoria) | Doctrine, Dysphoria |
 
 ## The checker
 
