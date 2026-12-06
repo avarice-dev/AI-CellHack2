@@ -92,8 +92,8 @@ idle_gain_prob, record_deltas, record_races)`,
 Per-colony counters of successful actions are always kept: `births` (splits), `deaths`, `stuns`, `moves`,
 `feeds`, `eats_enemy`, `eats_friend` (also in `ranking()`). `record_events=True` adds `bite_first[a][b]`:
 same-tick pairs of successful eats where colony a's eat came before colony b's in turn order (the
-statistic taken from replays). `record_races=True` fills `Engine.races` with one row per death
-(`tDeath, deadCol, killerCol, contMask, fillCol, dt, fillKind, fillE`): who refilled the square (used by `treadmill.py`).
+statistic taken from replays). `record_races=True` enables `Engine.race_rows()` with one row per death
+(`tDeath, deadCol, killerCol, contMask, fillCol, dt, fillKind, fillE`; `Engine.races` holds refilled squares only): who refilled the square (used by `treadmill.py`).
 
 ## Policy registry and rivals
 `policies.get(spec)` resolves `name`, `name[k=v,...]` (factory parameters) or `module:function`; run.py
