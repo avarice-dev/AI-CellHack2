@@ -27,7 +27,17 @@ Start with the canonical architecture documents:
 Historical records and evidence:
 
 - [Historical documentation archive](docs/archive/README.md): archived `designs.md`, dated `reviews/`, and `briefs/` (2026-11-07 to 2026-11-14), with a legacy-path mapping.
-- [docs/evidence/](docs/evidence/ladder-data-2-2026-11-08.md): six study notes with measurements cited by code comments.
+
+Six study notes in `docs/evidence/` hold the measurements cited by code comments:
+
+| Note | What it holds |
+|---|---|
+| [ladder-data-2026-11-08.md](docs/evidence/ladder-data-2026-11-08.md) | Ladder data from pull 1. |
+| [ladder-data-2-2026-11-08.md](docs/evidence/ladder-data-2-2026-11-08.md) | The main ladder study (pull 2). |
+| [site-observations-2026-11-08.md](docs/evidence/site-observations-2026-11-08.md) | Site mechanics and calibration results. |
+| [scourge-losses-2026-11-08.md](docs/evidence/scourge-losses-2026-11-08.md) | Scourge losses (pull 3). |
+| [contact-study-2026-11-10.md](docs/evidence/contact-study-2026-11-10.md) | Contact study (pull 6). |
+| [bane-v22-evidence-2026-11-12.md](docs/evidence/bane-v22-evidence-2026-11-12.md) | Bane v2.2 evidence pack (pulls 8 and 9). |
 
 ## Layout
 
@@ -55,7 +65,7 @@ Run these commands from the repository root (Python 3.12+ recommended; the simul
    (cd sim && python -m unittest)
    python -m unittest discover -s tools/tests
    ```
-   *(In a clean clone, 10 of 11 tests in `sim/tests/test_reference_data.py` and `test_batch.py`'s `test_validate_set_on_two_matches` fail without `data/`; all other simulator and tool tests pass.)*
+   Some tests need `data/`; see [What is local only](#what-is-local-only).
 
 2. **Simulator batch:**
    ```bash
@@ -73,4 +83,4 @@ Run these commands from the repository root (Python 3.12+ recommended; the simul
    ```
    Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests (also NASM and Unicorn): `python3 cells/test_dogma.py`, `python3 cells/test_gen_dysphoria.py -v`, and `python3 cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
 
-4. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Each tool in `tools/replay/` requires `--pull <pull>`.
+4. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Most tools in `tools/replay/` take `--pull <pull>`; a few study tools take pull names as plain arguments (per-tool usage: [data-pulls.md](architecture/data-pulls.md#tools)).

@@ -1,6 +1,6 @@
 # CellHack2: project overview
 
-This document explains the game, the project goal and outcome, the shared glossary, and how the parts connect. Each subsystem has its own document in `architecture/`.
+The game, the project goal and outcome, the shared glossary, and how the parts connect. Each subsystem has its own document in `architecture/`.
 
 The ladder phase ended at the last site check on 2026-11-14; the three cells built after it (Famine, Doctrine, Dysphoria) were checked locally from 2026-11-26 to 2026-11-30 and never uploaded.
 
@@ -90,7 +90,7 @@ flowchart LR
 2. **Analysis:** Tables and write-ups record what replays show.
 3. **Designs:** Design notes turn findings into one bet per cell.
 4. **Cell generators:** Python scripts in `cells/` emit the assembly and lookup tables.
-5. **Local checker:** `cells/check_cells.py` assembles each cell, checks rules, and compares against a Python reference; Famine, Doctrine, Dysphoria, and Dogma also get Unicorn parity sweeps, and Dysphoria planted mutants.
+5. **Local checker:** `cells/check_cells.py` assembles each cell, checks rules, and compares against a Python reference; Famine, Doctrine, Dysphoria, and Dogma also get Unicorn parity sweeps. Planted mutants are caught by `check_cells.py --only dysphoria` (Dysphoria) and `cells/test_dogma.py --mutants` (Dogma, 8 of 8); Depravity's single planted mutation was a one-off run recorded in the [final-round review](../docs/archive/reviews/final-round-2026-11-13-14.md).
 6. **Simulator:** Simulated matches provide an approximate first test. See [simulator.md](simulator.md).
 7. **Sandbox:** A saved cell plays test matches on the site.
 8. **Ladder:** A cell goes on the ladder only with the owner's approval.
@@ -109,16 +109,12 @@ flowchart LR
 3. [cell-assembly.md](cell-assembly.md), for the x86-64 instructions in the cells and why each was chosen.
 4. [simulator.md](simulator.md), for how the simulator works and how far to trust it.
 5. [data-pulls.md](data-pulls.md), for where game data came from and which parts are local only.
-6. [ladder-data-2-2026-11-08.md](../docs/evidence/ladder-data-2-2026-11-08.md), the main ladder-match study.
-7. [docs/archive/README.md](../docs/archive/README.md) (and [docs/archive/designs.md](../docs/archive/designs.md)), for the historical design rounds, reviews, and briefs.
+6. [ladder-data-2-2026-11-08.md](../docs/evidence/ladder-data-2-2026-11-08.md), the main ladder-match study; the other five evidence notes are indexed in the [README](../README.md#documents).
+7. [docs/archive/README.md](../docs/archive/README.md) (and [docs/archive/designs.md](../docs/archive/designs.md)), for the historical design rounds, reviews, and briefs from 2026-11-07 to 2026-11-14, with a legacy-path mapping; [final-round-2026-11-13-14.md](../docs/archive/reviews/final-round-2026-11-13-14.md) is the end-of-project review.
 
 ## Repository layout
 
 The folder-by-folder layout is the table in the [README](../README.md#layout).
-
-## Historical records
-
-Historical design notes (`designs.md`), design reviews, decision records, and dated working briefs from 2026-11-07 to 2026-11-14 live in `docs/archive/`. See [docs/archive/README.md](../docs/archive/README.md) for the full index and legacy-path mapping, and [final-round-2026-11-13-14.md](../docs/archive/reviews/final-round-2026-11-13-14.md) for the end-of-project review.
 
 ## Known limitations
 
