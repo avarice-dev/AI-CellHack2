@@ -2,9 +2,9 @@
 
 The simulator plays CellHack2 matches on a PC. It runs no assembly. A Python function replaces each cell and returns the action and the number of instructions that the real cell would run. Use it for early checks only. It does not replace a Sandbox test or a ladder result. Terms such as pad3, t100 and pump are in the [glossary](overview.md#glossary).
 
-## Status: final
+## Status
 
-The simulator is complete. The engine was complete on 2026-11-11. After that, the project added runners for the last cells (see [Use in the last round](#use-in-the-last-round)). No more work is planned.
+The engine was complete on 2026-11-11. After that, the project added runners for the last ladder-phase cells (see [Use in the last round](#use-in-the-last-round)) and, on 2026-11-30, `sim/dysphoria_bench.py` for the post-ladder Dysphoria build.
 
 - **The rules engine is solid.** With the recorded actions of real replays as input, it gives the same board as the replay (see [How far to trust it](#how-far-to-trust-it)). A colony that grows alone is simulated well, because no rival model is involved. The project uses it for that: to check the opening of a new cell before the cell goes to the site.
 - **The rival models are not reliable.** A good result against other players' cells needs an accurate model of each rival. This repository does not supply one, and it cannot keep one current. A replay shows every action of a rival and the board around it. It does not show four things: the rival's memory, its instruction count for each call (which decides the turn order), which of its rules chose an action, and its rests. A model must infer these for each rival, and rivals publish new versions within hours. The models in `policies.py` describe the field of 2026-11-08. They have known errors (table below). No model exists for the cells that led the ladder later.
@@ -34,18 +34,16 @@ flowchart LR
 
 ## Files and CLI
 
-The simulator modules, policy interface, CLI examples, batch sets, and engine options live in [sim/README.md](../sim/README.md). Key entry points:
+The module table, CLI examples, batch sets and engine options are in [sim/README.md](../sim/README.md). Entry points by role:
 
 - **Engine & bots:** `sim/engine.py`, `sim/bots.py`, `sim/cells_ref.py` (Python references checked against assembly by `cells/check_cells.py`).
-- **Runners:** `sim/run.py` (single match or seed series), `sim/experiments.py` (parallel mixes), `sim/batch.py` (named unattended sets).
+- **Runners:** `sim/run.py` (single match or seed series), `sim/experiments.py` (parallel mixes), `sim/batch.py` (named unattended sets), `sim/dysphoria_bench.py` (solo growth, rotated self-play and sweeps for the Dysphoria cell).
 - **Validation & mining:** `sim/validate.py`, `sim/treadmill.py`, `sim/baseline.py`, `sim/ceiling.py`, `sim/replay_check.py` (require local `data/` pulls; see [How far to trust it](#how-far-to-trust-it) and [data-pulls.md](data-pulls.md)).
-- **Last-round runners:** `sim/misfortune_runner.py`, `sim/misfortune_dump.py`, `sim/armed_children_runner.py`, `sim/hold_off_runner.py`, `sim/dogma_runner.py`, and `sim/growth.py` (solo split-direction study, [designs.md](../docs/archive/designs.md) 10.4).
+- **Last-round runners:** `sim/misfortune_runner.py`, `sim/misfortune_dump.py`, `sim/armed_children_runner.py`, `sim/hold_off_runner.py`, `sim/dogma_runner.py`, and `sim/growth.py` (solo split-direction study, [designs.md](../docs/archive/designs.md) 11.1).
 
 ## Policies
 
-A policy is a stateless Python function `(view, mem) -> (action_byte, insn_count)` that keeps all mutable state in the cell's 64-byte `mem`. `sim/policies.py` maps spec strings (such as `rpump` or `rpump[pump_min=12]`) to policy functions, and `sim/rivals.py` implements the measured (`rbrawler`, `rpump`, `ratompush`) and hypothetical (`rblind3`, `rlock5`, `rfatgrab`, `rblindlock3`) rival models. See [sim/README.md](../sim/README.md#policy-registry-and-rivals) for the full policy API, rival table, and speed/padding options (`pad`, `pad_bites_from`, `split_after`).
-
-Note that `MODELS` in `sim/validate.py` sets `pad=3` defaults (`pad` and `pad_bites_from`) for Aegis, Noob++, and rooby, `pad=4, pad_bites_from=1` for Noob+, and `assist_min` (6 and 8) with `feed_margin=4` for AtomPush and AtomCrasher. No measured rival uses a lock.
+A policy is a stateless Python function `(view, mem) -> (action_byte, insn_count)` that keeps all mutable state in the cell's 64-byte `mem`. `sim/policies.py` maps spec strings (such as `rpump` or `rpump[pump_min=12]`) to policy functions, and `sim/rivals.py` holds the rival models. The policy API, rival table and speed and padding options are in [sim/README.md](../sim/README.md#policy-registry-and-rivals). `MODELS` in `sim/validate.py` sets each cell's model and its settings.
 
 ## How far to trust it
 
@@ -91,7 +89,7 @@ The win-share baseline is in-sample, so it is optimistic. Seed noise, measured 2
 | rooby | Weak | Dead at the end in 24 of 34 simulated games; 16 of 34 real games. |
 | Fed +3 share | Wrong | 88-90% against 73% real. The simulator never produces the +0 fed outcome. |
 
-Not planned (see [Status](#status-final)): the real Atom and pump feeding rules, and models of later rivals. Both need per-tick replay study of each rival, which is left to the user.
+Not planned: the real Atom and pump feeding rules, and models of later rivals. Both need per-tick replay study of each rival, which is left to the user.
 
 ## Main assumptions
 
@@ -110,7 +108,7 @@ Simulator results for earlier cells are in [designs.md](../docs/archive/designs.
 
 ## Use in the last round
 
-For the last cells (Misfortune v2, Depravity, Dogma), the project used the engine with its own cells as opponents and uncalibrated rival models for Siect-F, VarSi, and Colossus (`rsiectf`, `rvarsi`, `rcolossus` in `rivals.py`). Siect-F and VarSi grew about 2.5 times too slowly between ticks 30 and 60, and all three filled the board too early. Because replays do not show the mechanism, gates against these models did not reflect the live leader.
+For the last cells (Misfortune v2, Depravity, Dogma), the project used the engine with its own cells as opponents and uncalibrated rival models for Siect-F, VarSi, and Colossus (`rsiectf`, `rvarsi`, `rcolossus` in `rivals.py`). Siect-F and VarSi grew about 2.5 times too slowly between ticks 30 and 60, and all three filled the board too early. Because replays do not show the mechanism, gates against these models did not reflect the live leader. The Dysphoria bench carries the same caveat: it measures solo growth and self-play against the project's own cells, not the live field.
 
 Local gates did not predict the ladder: Misfortune v2 passed 6 of 8 in its paired local gate and failed on the ladder (1326 after 9 games), and Dogma passed its spec and lost to Misfortune v3 on the engine. Use the engine to catch faults and growth regressions, not to rank a new design against the live field. Details are in [final-round-2026-11-13-14.md](../docs/archive/reviews/final-round-2026-11-13-14.md).
 
