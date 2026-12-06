@@ -164,7 +164,7 @@ rest at keyframes 500 / 1000 (means across replays). insns = from the match page
 ## 5. Start positions (keyframe 0, 36 replays; 144 colonies)
 
 Every colony starts with ONE cell at energy 10 in all 144 cases.
-```
+```text
 98766: gemAlert_v4 (12,16); Brawler (37,26); Brawler v2 (61,38); AtomPush (54,25)
 98790: AtomCrasher (61,18); choochoo (58,46); Aegis (46,53); rooby (53,11)
 98797: Noob (21,33); zergling (5,52); AtomCrasher (49,46); Bouncer (18,18)
@@ -344,7 +344,7 @@ Could not get / limits:
 
 ## 9. File index
 
-```
+```text
 data/pull2/leaderboard-2026-11-08T0207Z.json   active (21) and retired (135 rows) leaderboard snapshot
 data/pull2/matches-98830-99422.json            593 finished ladder matches (colonies, winner)
 data/pull2/winrates.json                       win rates, head-to-heads, HammerSpb upsets

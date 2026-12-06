@@ -2,9 +2,9 @@
 
 The site serves each match's replay as a separate file. The project collects match lists, match pages and replays in rounds called **pulls**, then decodes the replays into tables and write-ups.
 
-## Status (final)
+## Status
 
-No further work is planned; the pulling and decoding tools are complete, and you can add new analysis scripts.
+The pulling and decoding tools are complete, and you can add new analysis scripts. No pull was made after 2026-11-13 (the Siect-F probe).
 
 - **`data/` is local-only.** Git ignores `/data/`, so a fresh clone has no replays, pulled match lists, mining outputs, validation tables, or `splits/split.json`. Statements about `data/` below describe the author's original local copy.
 - **Six study notes are published in `docs/evidence/`.** Code comments and docs cite [ladder-data-2026-11-08.md](../docs/evidence/ladder-data-2026-11-08.md), [ladder-data-2-2026-11-08.md](../docs/evidence/ladder-data-2-2026-11-08.md), [site-observations-2026-11-08.md](../docs/evidence/site-observations-2026-11-08.md), [scourge-losses-2026-11-08.md](../docs/evidence/scourge-losses-2026-11-08.md), [contact-study-2026-11-10.md](../docs/evidence/contact-study-2026-11-10.md), and [bane-v22-evidence-2026-11-12.md](../docs/evidence/bane-v22-evidence-2026-11-12.md). Paths under `data/` inside them name local files.
@@ -63,7 +63,7 @@ Events within a tick are in turn order, so the studies can measure which colony 
 
 The tools read and write a local `data/` folder (git-ignored and absent from a fresh clone; some tools create their own output subdirectories). Expected layout:
 
-```
+```text
 data/
   <pull>/
     matches-*.json                  the match list of the pull (you save it; tab.py reads it)
@@ -149,7 +149,7 @@ Open the site's match list for the cell you study and note the match ids. `tools
 
 This prints the tables and writes `data/<pull>/names.json`, which maps each match id to the four colony names in colony order.
 
-```
+```bash
 python -I tools/replay/tab.py --pull <pull> --cell <your cell>
 ```
 
@@ -175,7 +175,7 @@ The site serves the replay of match `<id>` at `/api/matches/<id>/replay`, for a 
 
 ### Step 5: decode the replays
 
-```
+```bash
 python -I tools/replay/mine.py --pull <pull>
 ```
 
@@ -183,7 +183,7 @@ The decoder reads every replay that has no output yet. It writes `data/<pull>/mi
 
 ### Step 6: build the validation table
 
-```
+```bash
 python -I tools/replay/valtab.py --pull <pull>
 ```
 
@@ -197,7 +197,7 @@ A cell with no sim model is played by the hunter bot, with a warning. Use `--mod
 
 `losses.py` and `games.py` read the `mine.py` output. Games without `--cell` are left out, and the count is printed.
 
-```
+```bash
 python -I tools/replay/losses.py --pull <pull> --cell <your cell>
 python -I tools/replay/games.py --pull <pull> --cell <your cell> --rival <other cell>
 ```
