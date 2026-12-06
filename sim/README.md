@@ -13,6 +13,7 @@ Spec: `../docs/Rules _ CellHack2.pdf` (ruleset v9), `../docs/Reference _ CellHac
 `../docs/cellhack.inc` (interface version 4) and `../docs/bots/*.asm`.
 
 ## Files
+
 | File | What |
 |---|---|
 | `engine.py` | the rules engine (`Engine`, `View`, constants from cellhack.inc) |
@@ -24,7 +25,7 @@ Spec: `../docs/Rules _ CellHack2.pdf` (ruleset v9), `../docs/Reference _ CellHac
 | `experiments.py` | parallel runner for policy mixes over many seeds, replay-style statistics |
 | `batch.py` | one command: a named experiment set, unattended, summary .md + full .json in `out/` |
 | `validate.py` | re-plays the validation matches of every data pull (real starts) and compares with the replay stats |
-| `baseline.py` | rating and win-share baselines for the winner check (no pull 5 ratings yet) |
+| `baseline.py` | rating and win-share baselines for the winner check |
 | `ceiling.py` | best possible winner score from extra seeds on TEST (needs a stored seed-0 run) |
 | `growth.py` | solo-colony study of split-direction rules ([designs.md](../docs/archive/designs.md) 11.1) |
 | `replay_check.py` | drives the engine with recorded replay actions and compares every square; `--pull <pull> [ids]` |
@@ -34,6 +35,7 @@ Spec: `../docs/Rules _ CellHack2.pdf` (ruleset v9), `../docs/Reference _ CellHac
 | `tests/` | unittest suite (`python -m unittest` from this folder) |
 
 ## Running
+
 ```bash
 cd sim
 python -m unittest                                   # all tests
@@ -49,6 +51,7 @@ The CSV has one row per tick (`tick,pop0..pop3,energy0..energy3`, row N = state 
 Snapshots show colony letters A-D (upper case at energy >= 25, lower case below), `.` for empty.
 
 ## Writing a policy
+
 ```python
 from engine import ACT_REST, ACT_EAT, ACT_SPLIT, CELL_ENEMY, CELL_EMPTY, VIEW_DIR
 
@@ -102,6 +105,7 @@ by giving its module a `FACTORIES` (name -> factory) and/or `POLICIES` dict and 
 `policies.POLICY_MODULES`.
 
 `rivals.py` (path counts in each docstring; asm sketched in comments):
+
 | Name | Front | Body |
 |---|---|---|
 | `rbrawler` | static U,L,R,D: 4/6/8/10 (measured, Brawler) | split at 5, poorest-friend feeding (e >= 6, margin 2, target <= 48) |
@@ -110,16 +114,21 @@ by giving its module a `FACTORIES` (name -> factory) and/or `POLICIES` dict and 
 | `rblind3` | hypothetical: bites at 3 in every direction, no memory | as rbrawler |
 | `rlock5`, `rfatgrab` | hypothetical: checked lock 5 + pre-arm, F6 10 | as rbrawler / ratompush |
 | `rblindlock3` | hypothetical (the earlier rblind3): blind lock, first bite 9 then 3, never exits | as rbrawler, no pre-arm |
+| `rsiectf` | flat 3 in every direction (Siect-F); last round, uncalibrated | as rbrawler, no feeding (`feed_min=99`) |
+| `rvarsi` | `front=costs`, U/D 4, L/R 9 (VarSi); last round, uncalibrated | pump from e >= 46 (`pump_min=46`), interior idles at the cap |
+| `rcolossus` | `front=costs`, 5 in every direction (Colossus); last round, uncalibrated | as rbrawler, heavy poorest-friend feeding (`feed_min=3`, margin 1) |
 
-No measured rival uses a lock. Every one checks the directions in a fixed order (4 / 6 / >= 8). The lock and
-flat-3 variants are hypotheticals, for comparison only.
-Options: `order=ULRD`, `front=static|flat3|lock`, thresholds (see the factories), e.g. `rpump[pump_min=12]`.
+The last-round rivals are described in [simulator.md](../architecture/simulator.md#use-in-the-last-round).
+
+No rival measured in the 2026-11-08 field uses a lock. Every one checks the directions in a fixed order (4 / 6 / >= 8). The lock and
+flat-3 variants `rlock5`, `rfatgrab`, `rblind3` and `rblindlock3` are hypotheticals, for comparison only. Siect-F (`rsiectf`) was measured later and has a flat front of 3 or less.
+Options: `order=ULRD`, `front=static|flat3|lock|costs` (`costs` takes `bite_costs=U4D4L9R9`-style specs: each direction once, then its cost), thresholds (see the factories), e.g. `rpump[pump_min=12]`.
 Speed options (added 2026-11-08). They are off unless a model spec sets them. The `validate.py` MODELS set them ("pad3" mode): Aegis `pad=12`, Noob++ `pad=66` (both `pad_bites_from=1`), rooby `pad=56,pad_bites_from=2`, and Noob+ `pad=4,pad_bites_from=1`.
 - `pad=N` adds N instructions to every non-bite path. With `pad_bites_from=k` it also adds them to bites in check positions >= k. This models slow cells: the match-page average instruction count of rooby, Noob++ and Aegis is 33 to 90, while the models ran about 20.
 - `split_after=k` (ratompush and rpump, static front) does the split check after the first k direction checks. A hole is then refilled in 2k + 13 instructions.
 
 ## Experiments
-**CPU limit.** Every runner uses at most 4 worker processes. The default is 4 (2 for `treadmill.py`). `--workers 1` runs in-process. Every runner puts itself and its workers at below-normal priority (Windows only; it does nothing elsewhere).
+**CPU limit.** `experiments.py`, `batch.py`, `validate.py` and `treadmill.py` use at most 4 worker processes. The default is 4 (2 for `treadmill.py`). The last-round runners `misfortune_runner.py` and `dogma_runner.py` default to and cap at 6; `hold_off_runner.py` defaults to 4. `--workers 1` runs in-process (except in `dogma_runner.py` and `hold_off_runner.py`). The first four put themselves and their workers at below-normal priority (Windows only; it does nothing elsewhere). `misfortune_runner.py` does so only with `--low-priority`; `dogma_runner.py` and `hold_off_runner.py` run at normal priority.
 The limit was 2 until 2026-11-08. The run times below were measured with 2 workers.
 
 An unattended run is one command. The console prints only the summary path at the end. Output goes to
@@ -189,13 +198,13 @@ split mode, real s4 vs sim). "E200 / E1000" in the checks is the colony mean ene
 </details>
 
 ### Treadmill metrics (treadmill.py)
-Late-game targets from pull 3 (docs/evidence/scourge-losses-2026-11-08.md), computed the same way for the real replays
-(data/<pull>/mining/races/*.csv.gz of every data pull; populations from summaries pop10 or mining pop) and the
-sim (`Engine(record_races=True)`, one row per death as in tools/replay/mine.py): per cell, the share of its refilled death squares it refilled itself, its
+Late-game targets from pull 3 ([`docs/evidence/scourge-losses-2026-11-08.md`](../docs/evidence/scourge-losses-2026-11-08.md)), computed the same way for the real replays
+(`data/<pull>/mining/races/*.csv.gz` of every data pull; populations from summaries pop10 or mining pop) and the
+sim (`Engine(record_races=True)`, one row per death as in `tools/replay/mine.py`): per cell, the share of its refilled death squares it refilled itself, its
 deaths per tick in t < 500 / 500-1000 / >= 1000, the median pop change t500 -> end, the first tick at pop 128
 / 512, and contested races per opponent (deaths of either with both adjacent, won by whom). It also prints
 validate.py's report and checks and the sim's average insns per call (compare with the match pages).
-tools/replay/actions.py gives per-cell action shares at the front from a real replay (eat direction, bitten
+`tools/replay/actions.py` gives per-cell action shares at the front from a real replay (eat direction, bitten
 first, split, none) for comparing with the sim.
 
 ## Assumptions (docs silent or unverified)
@@ -207,6 +216,7 @@ Status after the docs re-review of 2026-11-08:
 - The Rules support the defaults of items 4 (cap at Tidy, stated), 5 and 6 (implied by Decide before Act), and 7 (newborns act from the next tick).
 - Item 6b has no basis in the docs (no feed bonus, no passive gain). It is off by default.
 - Items 1 (starts), 2 (rounding) and 3 (self type) are not in the docs.
+
 1. **Start squares** (param `start_mode`). Verified 2026-11-08 from replays: ladder starts are random
    squares (e.g. 98753: (10,61) (23,30) (45,21) (13,41); more in `../docs/evidence/ladder-data-2026-11-08.md` s5).
    `random` (default in run.py and experiments.py) draws each start uniformly over the board, conditioned
@@ -226,10 +236,10 @@ Status after the docs re-review of 2026-11-08:
 6. **Memory writes persist when the cell is stunned** (param `stun_keeps_memory`, default True; run.py
    `--stun-memory keep|drop`): the call already ran. With False, a cell bitten before its turn gets its
    pre-call memory back (as if its code never ran). Writes also persist when the call faults.
-6b. **Unexplained replay effects, off by default** (params `feed_bonus`, `idle_gain_prob`; run.py
-   `--feed-bonus N`, `--idle-gain P`): a fed cell gains 2 + `feed_bonus`; a cell with no event and no
-   REST gains +1 with probability `idle_gain_prob` (own RNG, so the match RNG stream is unchanged).
-   `record_deltas=True` keeps the energy-change histograms used to compare with the replays.
+   - **6b. Unexplained replay effects, off by default** (params `feed_bonus`, `idle_gain_prob`; run.py
+     `--feed-bonus N`, `--idle-gain P`): a fed cell gains 2 + `feed_bonus`; a cell with no event and no
+     REST gains +1 with probability `idle_gain_prob` (own RNG, so the match RNG stream is unchanged).
+     `record_deltas=True` keeps the energy-change histograms used to compare with the replays.
 7. **Newborns are on the board at once**: they block moves/splits and can be eaten or fed in their birth
    tick; they take no turn until the next tick (age 0 then).
 8. **VIEW_RAND order**: one byte per living cell per tick, drawn in cell birth order, including cells that
@@ -268,6 +278,9 @@ Slot effects are large. Hunter's eat paths cost UP 7 < RIGHT 10 < DOWN 13 < LEFT
 
 ## Calibration log
 This is a dated log of calibration steps. Each entry gives the change, then the FIT results (and TEST when run). Short forms: sw = same winner (no rough / all), fz = freeze tick, median sim vs real, f500 = frozen by t500, Sp = Avarice wins, f/eat = feeds per eat. Terms are in `../architecture/overview.md`. The log is history. The final results are in `../architecture/simulator.md`.
+
+<details>
+<summary>Calibration log entries (history, 2026-11-07 to 2026-11-08; final results in <a href="../architecture/simulator.md#how-far-to-trust-it">simulator.md</a>)</summary>
 
 - 2026-11-07 baseline (sim 909c432 models): FIT sw 4/7, 17/24; fz 2632 vs 2106; f500 0 vs 0; Sp 9/12 vs 12/12;
   31/63 checks pass. Pump colonies E200 28-32 vs 10-13 real; AtomCrasher f/eat 27 vs 7; fed +3 85% vs 73%.
@@ -311,3 +324,5 @@ This is a dated log of calibration steps. Each entry gives the change, then the 
   +0.06 / +0.85 vs -1.00 / -0.49 FIT), front deaths per tick of thin pumps about half of real early (Brawler 3.5 vs
   6.7, Noob+ 0.8 vs 3.7), Atom f/eat 2-6x. Candidate (pad3, `--models`): Noob++ = Noob+ spec + `pad=66,pad_bites_from=1`; rooby = its spec +
   `pad=56,pad_bites_from=2`; Aegis = its spec + `pad=12,pad_bites_from=1`.
+
+</details>
