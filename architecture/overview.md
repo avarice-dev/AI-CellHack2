@@ -90,7 +90,7 @@ flowchart LR
 2. **Analysis:** Tables and write-ups record what replays show.
 3. **Designs:** Design notes turn findings into one bet per cell.
 4. **Cell generators:** Python scripts in `cells/` emit the assembly and lookup tables.
-5. **Local checker:** `cells/check_cells.py` assembles each cell, checks rules, and compares against a Python reference; Famine, Doctrine, Dysphoria, and Dogma also get Unicorn parity sweeps. Planted mutants are caught by `check_cells.py --only dysphoria` (Dysphoria) and `cells/test_dogma.py --mutants` (Dogma, 8 of 8); Depravity's single planted mutation was a one-off run recorded in the [final-round review](../docs/archive/reviews/final-round-2026-11-13-14.md).
+5. **Local checker:** `cells/check_cells.py` assembles each cell, checks rules, and compares against a Python reference; Famine, Doctrine, Dysphoria, and Dogma also get Unicorn parity sweeps. Planted mutants are caught by `check_cells.py --only dysphoria` (Dysphoria) and `cells/test_dogma.py --mutants` (Dogma, 8 of 8); Depravity's planted mutations (one on the live build, one on the local hotfix) were one-off runs recorded in the [final-round review](../docs/archive/reviews/final-round-2026-11-13-14.md).
 6. **Simulator:** Simulated matches provide an approximate first test. See [simulator.md](simulator.md).
 7. **Sandbox:** A saved cell plays test matches on the site.
 8. **Ladder:** A cell goes on the ladder only with the owner's approval.
