@@ -7,7 +7,7 @@ The simulator plays CellHack2 matches on a PC. It runs no assembly. A Python fun
 The engine was complete on 2026-11-11. After that, the project added runners for the last ladder-phase cells (see [Use in the last round](#use-in-the-last-round)) and, on 2026-11-30, `sim/dysphoria_bench.py` for the post-ladder Dysphoria build.
 
 - **The rules engine is solid.** With the recorded actions of real replays as input, it gives the same board as the replay (see [How far to trust it](#how-far-to-trust-it)). A colony that grows alone is simulated well, because no rival model is involved. The project uses it for that: to check the opening of a new cell before the cell goes to the site.
-- **The rival models are not reliable.** A good result against other players' cells needs an accurate model of each rival. This repository does not supply one, and it cannot keep one current. A replay shows every action of a rival and the board around it. It does not show four things: the rival's memory, its instruction count for each call (which decides the turn order), which of its rules chose an action, and its rests. A model must infer these for each rival, and rivals publish new versions within hours. The models in `policies.py` describe the field of 2026-11-08. They have known errors (table below). No model exists for the cells that led the ladder later.
+- **The rival models are not reliable.** A good result against other players' cells needs an accurate model of each rival. This repository does not supply one, and it cannot keep one current. A replay shows every action of a rival and the board around it. It does not show four things: the rival's memory, its instruction count for each call (which decides the turn order), which of its rules chose an action, and its rests. A model must infer these for each rival, and rivals publish new versions within hours. The models in `rivals.py` describe the field of 2026-11-08. They have known errors (table below). The models of the last-round cells that led the ladder (`rsiectf`, `rvarsi`, `rcolossus`) exist but are uncalibrated and do not match real growth (see [Use in the last round](#use-in-the-last-round)).
 - **What this means for you.** Use the engine as it is. To study a matchup, write your own model of that rival from your own replays, and validate it (`validate.py`, [Data pulls and replay tools](data-pulls.md)). Do not use the win rates of the supplied rival models as evidence. The turn order by instruction count follows the published rules. Replays cannot confirm it.
 
 ## What it models
@@ -114,7 +114,6 @@ Local gates did not predict the ladder: Misfortune v2 passed 6 of 8 in its paire
 
 ## Known limitations
 
-- Fights against rival cells are weak, as the table above shows.
-- The rival models of the last round (`rsiectf`, `rvarsi`, `rcolossus`) are not calibrated. Do not use them as evidence.
-- The validation needs local data that is not published (see above).
+Weak rival fights and uncalibrated last-round models are in [Status](#status); the local-data requirement is in [How far to trust it](#how-far-to-trust-it). One limitation appears only here:
+
 - The Dogma runner gave mix A non-cyclic start slots, which favoured one cell. The project did not correct the runner. See the slot-bias note in the final-round review.
