@@ -40,11 +40,13 @@ Counts include every executed instruction, taken jumps, and the final `ret` (Ref
 | Split at energy 5 to 15, never hold | 16 | Complacency, Schism |
 | Boxed feed to a friend with an empty neighbour | 32 to 48 | Schism |
 | Split path | 19 to 23 | Avarice |
-| Armed bite (stored in advance) | 2 | Misfortune, Depravity |
-| First bite of Misfortune (arming step) | 19 (Depravity: 17) | Misfortune v1 and v3, Depravity |
+| Armed bite (stored in advance) | 2 | Misfortune, Depravity, Famine, Doctrine, Dysphoria |
+| First bite of Misfortune (arming step) | 19 (17 for Depravity, Famine, Doctrine, Dysphoria) | Misfortune v1 and v3, Depravity, Famine, Doctrine, Dysphoria |
+| First bite (arming step) of Dogma | 15 | Dogma |
 | Queued bite | 3 | Conviction, Penalty |
 | Counter bite | 3 | Dogma |
-| Gate 1 (refill or split at energy 16 or more) | 15 | Misfortune, Depravity, Dogma |
+| Gate 1 (refill or split at energy 16 or more) | 15 | Misfortune, Depravity, Dogma, Famine, Doctrine, Dysphoria |
+| Boxed, no orthogonal friend | 26 (21 before the zero-feed gate opens at tick 100) | Doctrine, Dysphoria |
 
 ## The checker
 
@@ -52,6 +54,7 @@ Counts include every executed instruction, taken jumps, and the final `ret` (Ref
 
 - **Static checks:** Source under 64 KB, binary under size limit, no forbidden directives, tables hold valid actions and labels, and instructions are on the allowed list (Unicorn accepts instructions such as `popcnt` that the site rejects).
 - **Emulator comparison:** Unicorn runs each cell and `sim/cells_ref.py` on identical inputs and requires matching outputs.
+- **Per-cell tests:** `--only dogma` runs `cells/test_dogma.py`; `--only dysphoria` runs the Dysphoria parity sweeps and planted mutants from `check_cells.py` itself. `cells/test_gen_dysphoria.py` and `cells/test_check_dysphoria.py` are the matching generator and integration tests.
 - **Calibration probes:** With Unicorn, reports the instruction count of each probe in `cells/calib/`.
 - **Result:** Prints `ALL CHECKS PASSED`, or `ALL OTHER CHECKS PASSED` (exit code 0) when only the shelved VEX cells (`woe`, `conceit`, `endemic`) fail as expected. Any other failure exits with code 1.
 
@@ -94,6 +97,7 @@ Batch sets and accuracy limits are in [simulator.md](simulator.md).
 - **Complacency on new seeds:** On seeds 9–16 head-to-head, Scourge scored 2.50 points (75%) vs. Complacency 1.75 (12%), but mirror runs showed the winner followed the start slot rather than the cell.
 - **VEX cells:** Emulated figures assumed the documented three-operand form, which the site does not run.
 - **Solo growth (Schism):** `sim/growth.py` compares split-direction rules for a solo colony; the chosen rule is in `docs/archive/designs.md` 11.1.
+- **Dysphoria benchmark:** `sim/dysphoria_bench.py` runs solo growth, rotated self-play with telemetry, and opening and combat sweeps; `--gates ac2` (growth) and `--gates ac3,ac4` or `ac3mix` (self-play) report the acceptance gates.
 
 ## Cell lineage
 
@@ -112,9 +116,12 @@ flowchart LR
     MF --> MF2["Misfortune v2 (failed)"]
     MF -.-> DP["Depravity (failed)"]
     MF3 -.-> DG["Dogma (never uploaded)"]
+    MF3 -.-> FM["Famine (local only)"]
+    FM -.-> DC["Doctrine (local only)"]
+    DG -.-> DY["Dysphoria (local only)"]
 ```
 
-Solid arrows mean "built from"; dotted arrows mean a looser link (a VEX port, parked/failed branch, or clean-sheet design).
+Solid arrows mean "built from"; dotted arrows mean a looser link (a VEX port, parked, failed, or local-only branch, or clean-sheet design).
 
 | Cell | Bet | What it does | What it taught |
 |---|---|---|---|
@@ -134,6 +141,9 @@ Solid arrows mean "built from"; dotted arrows mean a looser link (a VEX port, pa
 | Misfortune v3 = split10 (353; `cells/gen_misfortune2.py`) | Revert to v1 with one fix. | v1 + cells at >=10 energy split even with an enemy near (`hold='split'`, `hold_min=10`). | Restored 19-instruction first bite and 15-instruction Gate 1 (Unicorn: 59,058 cases, 0 mismatches). Live to the end: 1841 after 441 games, avg 1.17, 3rd. |
 | Depravity (363; `cells/gen_depravity.py`) | Without Cap B, a 17-instruction arm step wins the front. | Clean-sheet table jump for arm step, no Cap B, no boxed feeding before tick 200 (`T_FEED = 200`). | Sandbox 1st, but failed on ladder after 5 games (1193) vs. AtomVirus/VarSi. |
 | Dogma (`cells/gen_dogma.py`) | 3-instruction counter bite + walker opening beats 2-instruction bite. | Counter bite, first 8/2 walker, rotating `+2`-lane pick. | Passed 49,023 Unicorn checks and 8/8 mutants, but lost to Misfortune v3 locally. NO-GO, never uploaded. |
+| Famine (`cells/gen_famine.py`; `018bfca`) | Cheaper boxed-interior play improves Misfortune v3. | Misfortune v3 with its `arm_tbl` core (`cells/misfortune2_armtbl.asm`, 17-instruction first bite, never shipped, `7e6fc33`) plus three changes: first bite 17, Cap B miss padding removed (miss path 73 -> 48), boxed-interior donor floor 16 -> 47. | Single-seed local benchmark: average and maximum instructions per call fell (96.92 vs. 124.53; 121 vs. 146, against `misfortune2`), but the interior-feed churn hypothesis was not confirmed. Never uploaded. |
+| Doctrine (`cells/gen_doctrine.py`; `8d55c77`, `80b1ada`, `0f0e122`) | A cheap boxed path beats Cap B's padded pull. | Misfortune's armed bite and `arm_tbl`; global boxed zero-feed gate until tick 100; boxed path of 21/26 instructions instead of Cap B's 56/80; enemy-gated defensive hold at 48. | 27,667 Unicorn cases, 0 mismatches (`0f0e122`). Never uploaded, no ladder result. |
+| Dysphoria (`cells/gen_dysphoria.py`; `bc6ac4e` to `4146ea3`) | Wall-aware dispersal plus a gradient-gated boxed economy. | Wall-aware 10/9/3 dispersal (tables from Dogma), armed bite with `K_MAX = 2`, `REFILL_MIN = 8`, boxed economy with Lift and defensive hold. | Checked by `check_cells.py --only dysphoria` (parity sweeps, planted mutants; `a92bdb5`); acceptance gates in `sim/dysphoria_bench.py --gates` (`4146ea3`). Never uploaded, no ladder result. |
 | Woe, Conceit, Endemic | Same decisions, fewer instructions. | VEX forms of Scourge, Covetous, and Contagion. | Never on ladder (Woe died in Sandbox with 4–5 cells). Broken on site; do not submit. |
 
 ### Final ladder status
@@ -160,6 +170,7 @@ Every cell that played on the ladder, with its last recorded figures. The ladder
 | **Misfortune v3 = split10 (353)** | **Live at last check, 2026-11-14 16:47.** | **1841, 441; avg place 1.17** | **3rd** |
 | Depravity (363) | Uploaded 2026-11-14, retired after 5 games; hotfix `e729e16` never uploaded. | 1193, 5 | none |
 | Dogma | Built and checked; verdict NO-GO, never uploaded. | none | none |
+| Famine, Doctrine, Dysphoria | Built and checked locally after the ladder phase; never uploaded. | none | none |
 
 At the last check, Siect-F led at 2053 (average place 1.05), 212 points ahead of Misfortune v3 (1841). Earlier cells reached 1st place (Scourge, Contagion, Complacency, Schism, Bane v2.0, Bane v2.1), but none held it at the end. Because direction luck shifts win rate by ~16 points, the design notes require at least 50 games before judging a cell.
 
@@ -169,6 +180,7 @@ At the last check, Siect-F led at 2053 (average place 1.05), 212 points ahead of
 - **Misfortune v2 audit:** Went live before evidence was complete; details in [misfortune2-audit-2026-11-13.md](../docs/archive/reviews/misfortune2-audit-2026-11-13.md) and [final-round-2026-11-13-14.md](../docs/archive/reviews/final-round-2026-11-13-14.md).
 - **Depravity hotfix:** The live build was commit `6cfb4a7`. The external reviewer attributed the failure to missing Cap B (48/50 front stalemates) and `T_FEED = 200` (front starvation). Hotfix `e729e16` (currently in `cells/gen_depravity.py` and `cells/depravity.asm`) restored Cap B, but local checks showed no change on front cells, so it was not uploaded.
 - **Dogma NO-GO:** Evidence is in [final-round-2026-11-13-14.md](../docs/archive/reviews/final-round-2026-11-13-14.md), section 5.
+- **Post-ladder local builds (2026-11-26 to 2026-11-30):** Famine, Doctrine, and Dysphoria were built after the last site check and tested only in the local engine and checker; the `.asm` headers list their path counts, and [cell-assembly.md](cell-assembly.md) covers the instruction-level conventions.
 
 ## Lessons that held up
 
@@ -183,7 +195,7 @@ At the last check, Siect-F led at 2053 (average place 1.05), 212 points ahead of
 
 - Conviction and Penalty have no final ladder result in the repository.
 - Site name "Bane v4" (cell 289) corresponds to project name Bane v2.2 based on contemporaneous notes (`272` = v1, `277` = v2, `287` = v2.1, `289` = v2.2); the site does not show project version numbers.
-- Dogma and the Depravity hotfix were tested only in the local engine.
+- Dogma, the Depravity hotfix, Famine, Doctrine, and Dysphoria were tested only in the local engine.
 - Depravity's root cause comes from the external reviewer's analysis and was not verified on the ladder.
 
 ## Related documents
