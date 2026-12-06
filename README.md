@@ -2,7 +2,7 @@
 
 CellHack2 is an online game in which players write small x86-64 assembly programs called cells. Each cell controls one square on a 64 by 64 board, with up to four colonies per match. This repository holds one project's ladder cells, generators, checker, Python simulator, and replay tools.
 
-**No further work is planned.** Claude (Anthropic's AI, via Claude Code) wrote the cells, generators, checkers, simulator, data tools, analysis, and documentation; the owner set the goals and approved every ladder change, and an external reviewer gave directions in the final days.
+**The ladder phase ended at the last site check on 2026-11-14.** Three later cells (Famine, Doctrine, Dysphoria) were built and checked locally from 2026-11-26 to 2026-11-30 and never uploaded. Claude (Anthropic's AI, via Claude Code) wrote the cells, generators, checkers, simulator, data tools, analysis, and documentation; the owner set the goals and approved every ladder change, and an external reviewer gave directions in the final days.
 
 ## Outcome
 
@@ -10,7 +10,7 @@ The goal was a cell that takes and holds first place on the ladder. The project 
 
 - **Best cell:** **Misfortune v3** (cell 353) was rated 1841 after 441 games (average place 1.17, 3rd place) at the last check on 2026-11-14 at 16:47; the leader, Siect-F, was rated 2053.
 - **Earlier leaders:** Scourge, Contagion, Complacency, Schism, and Bane v2 held 1st place at earlier points.
-- **Final builds:** **Depravity** (cell 363) was retired after 5 ladder games at rating 1193; **Dogma** was built and checked locally, did not beat Misfortune v3 in the simulator, and was never uploaded.
+- **Final builds:** **Depravity** (cell 363) was retired after 5 ladder games at rating 1193; **Dogma** was built and checked locally, did not beat Misfortune v3 in the simulator, and was never uploaded. Famine, Doctrine, and Dysphoria followed as local-only builds.
 
 For the full cell lineage, instruction counts, and final ladder status, see [Cells and experiments](architecture/cells-and-experiments.md). For the final-round narrative, see [the last-round review](docs/archive/reviews/final-round-2026-11-13-14.md). For known limitations across the simulator, data, and ladder records, see [Project overview](architecture/overview.md#known-limitations).
 
@@ -18,7 +18,7 @@ For the full cell lineage, instruction counts, and final ladder status, see [Cel
 
 Start with the canonical architecture documents:
 
-- [Project overview](architecture/overview.md): game rules summary, goal and outcome, glossary, workflow diagram, reading order, repository layout, and known limitations.
+- [Project overview](architecture/overview.md): game rules summary, goal and outcome, glossary, workflow diagram, reading order, and known limitations.
 - [Cells and experiments](architecture/cells-and-experiments.md): cell generators, checker, calibration probes, simulator experiments, cell lineage, and final ladder status.
 - [Cell assembly](architecture/cell-assembly.md): x86-64 instructions used in the cells and why each decision is written that way.
 - [Simulator](architecture/simulator.md): how the Python simulator models the rules and how far to trust it (see also [sim/README.md](sim/README.md)).
@@ -35,9 +35,9 @@ Historical records and evidence:
 |---|---|
 | `architecture/` | Canonical architecture documents. |
 | `cells/` | Cell generators (`gen_*.py`), generated assembly (`*.asm`), `check_cells.py`, `vex_emu.py`, and `calib/` probes. |
-| `sim/` | Python simulator, batch runners, and unit tests. See [sim/README.md](sim/README.md). |
-| `tools/` | Replay tools (`tools/replay/`), opening search (`tools/search/`), and tool tests (`tools/tests/`). |
-| `docs/` | Official game rules (PDF), `cellhack.inc`, open bots (`docs/bots/`), `docs/evidence/`, and `docs/archive/`. |
+| `sim/` | Python simulator, batch runners, and unit tests in `sim/tests/`; output goes to `sim/out/` (git-ignored). See [sim/README.md](sim/README.md). |
+| `tools/` | Replay tools (`tools/replay/`, see [data-pulls.md](architecture/data-pulls.md#tools)), opening search (`tools/search/`), and tool tests (`tools/tests/`). |
+| `docs/` | Official game rules (PDF), `cellhack.inc` (interface version 4, ruleset version 9), five open bots in `docs/bots/`, `docs/cell_names.txt`, `docs/evidence/`, and `docs/archive/`. |
 | `data/` | **Local only, not in the repository.** See below. |
 
 ## What is local only
@@ -52,7 +52,7 @@ Run these commands from the repository root (Python 3.12+ recommended; the simul
 
 1. **Unit tests:**
    ```bash
-   cd sim && python -m unittest
+   (cd sim && python -m unittest)
    python -m unittest discover -s tools/tests
    ```
    *(In a clean clone, 10 of 11 tests in `sim/tests/test_reference_data.py` and `test_batch.py`'s `test_validate_set_on_two_matches` fail without `data/`; all other simulator and tool tests pass.)*
@@ -71,6 +71,6 @@ Run these commands from the repository root (Python 3.12+ recommended; the simul
    python3 cells/gen_misfortune2.py      # writes cells/misfortune2.asm (Misfortune v3)
    python3 cells/check_cells.py --only misfortune2
    ```
-   Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
+   Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests (also NASM and Unicorn): `python3 cells/test_dogma.py`, `python3 cells/test_gen_dysphoria.py -v`, and `python3 cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
 
 4. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Each tool in `tools/replay/` requires `--pull <pull>`.

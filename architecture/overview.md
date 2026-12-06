@@ -1,8 +1,8 @@
 # CellHack2: project overview
 
-This document explains the game, the project goal and outcome, the shared glossary, how the parts connect, and the repository layout. Each subsystem has its own document in `architecture/`.
+This document explains the game, the project goal and outcome, the shared glossary, and how the parts connect. Each subsystem has its own document in `architecture/`.
 
-The project is likely done being updated. The last ladder check was on 2026-11-14.
+The ladder phase ended at the last site check on 2026-11-14; the three cells built after it (Famine, Doctrine, Dysphoria) were checked locally from 2026-11-26 to 2026-11-30 and never uploaded.
 
 ## What CellHack2 is
 
@@ -67,6 +67,9 @@ These terms are used consistently across `architecture/`.
 | Armed bite | A bite stored in cell memory on an earlier tick. Misfortune plays it in 2 instructions without a look; arming takes 19 instructions in Misfortune. |
 | Gate 1 | Slow-path check (after the bite test) choosing between refill, split, and rest (15 instructions in Misfortune). |
 | Cap B | Rule for boxed cells in Misfortune v1 and v3 that drains rear friends from 48 to 46 energy, preventing a 48/50 energy stalemate at the front (dropped in Depravity). |
+| Lift | Dysphoria's boxed feed to a friend at 46–49 energy that has an empty square on its ring, pushing it to the 50 cap (donor needs 6+). |
+| Defensive hold | A boxed cell with an enemy on its ring eats an orthogonal friend at 48+ energy (`HOLD_FLOOR`) instead of feeding it. Doctrine and Dysphoria. |
+| Zero-feed gate | Boxed cells do not feed before tick `T_NOFEED`: 100 in Doctrine, 120 in Dysphoria. |
 | External reviewer | Outside reviewer who read designs and results in the final days and gave directions. |
 
 ## How the parts connect
@@ -87,7 +90,7 @@ flowchart LR
 2. **Analysis:** Tables and write-ups record what replays show.
 3. **Designs:** Design notes turn findings into one bet per cell.
 4. **Cell generators:** Python scripts in `cells/` emit the assembly and lookup tables.
-5. **Local checker:** `cells/check_cells.py` assembles each cell, checks rules, and compares against a Python reference.
+5. **Local checker:** `cells/check_cells.py` assembles each cell, checks rules, and compares against a Python reference; Famine, Doctrine, Dysphoria, and Dogma also get Unicorn parity sweeps, and Dysphoria planted mutants.
 6. **Simulator:** Simulated matches provide an approximate first test. See [simulator.md](simulator.md).
 7. **Sandbox:** A saved cell plays test matches on the site.
 8. **Ladder:** A cell goes on the ladder only with the owner's approval.
@@ -101,7 +104,7 @@ flowchart LR
 
 ## Where to start reading
 
-1. This document, for the game summary, glossary, and repository layout.
+1. This document, for the game summary, glossary, and workflow.
 2. [cells-and-experiments.md](cells-and-experiments.md), for cell lineage, instruction counts, and final ladder status.
 3. [cell-assembly.md](cell-assembly.md), for the x86-64 instructions in the cells and why each was chosen.
 4. [simulator.md](simulator.md), for how the simulator works and how far to trust it.
@@ -111,15 +114,7 @@ flowchart LR
 
 ## Repository layout
 
-| Path | What it holds |
-|---|---|
-| `README.md` | Brief entry point with outcome, quick start, and layout. |
-| `architecture/` | Canonical architecture documents. |
-| `docs/` | Official game rules (PDF), `cellhack.inc` (interface version 4, ruleset version 9), five open bots in `docs/bots/`, `docs/cell_names.txt`, `docs/evidence/` (six cited study notes), and `docs/archive/` (historical `designs.md`, `reviews/`, and `briefs/`). |
-| `cells/` | Cell generators (`gen_*.py`), generated assembly (`*.asm`), `check_cells.py`, `vex_emu.py`, and calibration probes in `calib/`. |
-| `sim/` | Python simulator, batch runners, and unit tests in `sim/tests/`. Output goes to `sim/out/` (git-ignored). |
-| `tools/` | Replay tools (`replay/`, see [data-pulls.md](data-pulls.md#tools)), opening search (`search/`), and tool tests (`tests/`). |
-| `data/` | **Local only, not in the repo.** Replays, match lists, mining output, validation tables, FIT/TEST split, and site-check log. See [data-pulls.md](data-pulls.md). |
+The folder-by-folder layout is the table in the [README](../README.md#layout).
 
 ## Historical records
 
@@ -131,4 +126,4 @@ Historical design notes (`designs.md`), design reviews, decision records, and da
 - Simulator validation requires local `data/` files not in the repo. See [data-pulls.md](data-pulls.md).
 - The checker requires NASM and was run only in Linux and WSL, not native Windows.
 - Rival models `rsiectf`, `rvarsi`, and `rcolossus` do not match real growth; do not use them to judge a cell.
-- The name `Dogma` was used twice: an early note in `docs/archive/designs.md` used it for a dropped deep-pump idea, while the final `Dogma` is the last cell built (see [cells-and-experiments.md](cells-and-experiments.md)).
+- The name `Dogma` was used twice: an early note in `docs/archive/designs.md` used it for a dropped deep-pump idea, while the final `Dogma` was the last cell built during the ladder phase; Famine, Doctrine, and Dysphoria came after (see [cells-and-experiments.md](cells-and-experiments.md)).
