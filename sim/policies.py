@@ -11,6 +11,7 @@ POLICIES dict (name -> policy) and add the module name to POLICY_MODULES.
 """
 
 import importlib
+from typing import Any, Callable
 
 import bots
 import cells_ref
@@ -19,8 +20,8 @@ POLICY_MODULES = ['rivals', 'cells_ref']
 
 REGISTRY = dict(bots.BOTS)
 REGISTRY['sprint'] = cells_ref.sprint
-FACTORIES = {}
-_cache = {}
+FACTORIES: dict[str, Callable[..., Any]] = {}
+_cache: dict[str, Any] = {}
 
 
 def register(name, policy=None, factory=None):

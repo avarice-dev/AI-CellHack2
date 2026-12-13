@@ -2,7 +2,8 @@ import json, re, sys, collections
 root = sys.argv[1]
 # optional: python agg_actions.py <root> <pull> <table file>  (one table file, e.g. an energy band)
 ONE = sys.argv[2:4]
-tot = collections.defaultdict(collections.Counter); cnt = collections.Counter()
+tot: collections.defaultdict[str, collections.defaultdict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
+cnt: collections.Counter[str] = collections.Counter()
 for p, fn in ([tuple(ONE)] if ONE else [(q, f'{root}/sim/out/overnight/07-actions-t75-200-{q}.txt') for q in ('pull3', 'pull4', 'pull5')]):
     names = json.load(open(f'{root}/data/{p}/names.json', encoding='utf-8'))
     rid = None

@@ -31,7 +31,7 @@ import engine as E  # noqa: E402
 import experiments as X  # noqa: E402
 
 OPPONENTS = ('bane22', 'conviction', 'penalty')
-CHECK_TICKS = (100, 300, 600, 1000, 2000, 3000)
+CHECK_TICKS: tuple[int, ...] = (100, 300, 600, 1000, 2000, 3000)
 RAISE_PARENT_FIRED = True                  # the screen driver sets False: count it, do not abort the batch
 WINDOWS = ((0, 100, '<100'), (100, 300, '100-300'), (300, 1000, '300-1000'), (1000, 10 ** 9, '1000+'))
 HIGH_E = 47

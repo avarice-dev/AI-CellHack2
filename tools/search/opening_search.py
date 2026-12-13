@@ -5,6 +5,7 @@ Prints the mean cell count over the start squares at several ticks for each rule
 import sys
 import os
 import itertools
+from typing import Any
 from multiprocessing import Pool
 
 # The repository: the first argument when run as a script (see Usage), else found from this file, so the module
@@ -95,7 +96,8 @@ def run(args):
     return name, [pops.get(t, 0) for t in TICKS]
 
 
-SETS_B = [('first 8/2 dir-open (base)', dict(dir_rule='open')),
+Sets = dict[str, list[tuple[str, dict[str, Any] | None]]]
+SETS_B: list[tuple[str, dict[str, Any] | None]] = [('first 8/2 dir-open (base)', dict(dir_rule='open')),
           ('split at 6', dict(dir_rule='open', split_min=6)),
           ('split at 8', dict(dir_rule='open', split_min=8)),
           ('split at 10', dict(dir_rule='open', split_min=10)),
@@ -110,7 +112,7 @@ SETS_B = [('first 8/2 dir-open (base)', dict(dir_rule='open')),
           ('split at 10, all long 4', dict(dir_rule='open', split_min=10, long_rule='all', kl=4)),
           ('split at 10, open-long 8/1', dict(dir_rule='open', split_min=10, long_rule='open', kl=8, ks=1)),
           ]
-SETS = {
+SETS: Sets = {
     'a': [('bane v2.2 (real cell)', None),
           ('first 8/2 (same rule, sketch)', dict()),
           ('open-long 8/2', dict(long_rule='open')),

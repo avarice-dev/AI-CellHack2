@@ -21,7 +21,7 @@ for rid in ids:
     if NAMES[rid] is None:
         sys.exit('no colony names for %d in data/%s/names.json or summaries/: run tab.py first '
                  '(architecture/data-pulls.md)' % (rid, PULL))
-agg = collections.defaultdict(lambda: [0, 0, 0])
+agg: collections.defaultdict[tuple[str, str], list[int]] = collections.defaultdict(lambda: [0, 0, 0])
 for rid in ids:
     names = NAMES[rid]
     raw = gzip.decompress(open(P.pull_dir(PULL, 'replays', '%d.chr2.gz' % rid), 'rb').read())
@@ -58,7 +58,7 @@ for rid in ids:
                             else: g[1] += 1
         elif rt == 3:
             p += 17
-for (a, b), (pre, mix, post) in sorted(agg.items()):
+for (name_a, name_b), (pre, mix, post) in sorted(agg.items()):
     n = pre + mix + post
     if n >= 300:
-        print('%-12s before %-12s pre %3.0f%% mix %3.0f%% post %3.0f%%  n %d' % (a, b, 100*pre/n, 100*mix/n, 100*post/n, n))
+        print('%-12s before %-12s pre %3.0f%% mix %3.0f%% post %3.0f%%  n %d' % (name_a, name_b, 100*pre/n, 100*mix/n, 100*post/n, n))

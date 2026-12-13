@@ -62,7 +62,7 @@ STACK_BASE, STACK_SIZE = 0x200000, 0x4000
 VIEW_BASE, CELLMEM_BASE, EXIT_ADDR = 0x300000, 0x310000, 0x400000
 VALID = {0x00, 0x01} | {b + d for b in (0x10, 0x20, 0x30, 0x40) for d in range(4)}
 
-problems = []        # (cell name, message)
+problems: list[tuple[str, str]] = []        # (cell name, message)
 CURRENT = ['']       # the cell being checked, for fail()
 # Shelved VEX cells: the site runs their VEX compares wrongly (calib-s), so the checker flags them on purpose.
 # Their problems are reported as expected failures and do not fail the run.

@@ -126,7 +126,7 @@ def pull_of(m):
     return None
 
 
-_IDS = {}
+_IDS: dict[tuple[str, str], set] = {}
 
 
 def _pull_ids(p):
@@ -177,7 +177,7 @@ def load_starts(pulls=None):
 
 
 ROUGH = ('hunter', 'rough')
-_WARNED = set()
+_WARNED: set[str] = set()
 
 
 def model_of(name):

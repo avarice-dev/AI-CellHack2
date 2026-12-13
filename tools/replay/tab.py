@@ -33,18 +33,18 @@ D = json.load(open(MF, encoding='utf-8'))['matches']
 nm = lambda s: re.sub(r'^\W+\s*', '', s).strip()
 ME, RIVAL = A.cell, A.rival
 D = sorted(D, key=lambda m: m['id'])
-places = collections.Counter(); wins = 0
-opp = collections.defaultdict(lambda: [0, 0, 0])        # wins, games, rival won
-beat_by = collections.Counter(); rows = []; h2h = []
+places: collections.Counter[int] = collections.Counter(); wins = 0
+opp: collections.defaultdict[str, list[int]] = collections.defaultdict(lambda: [0, 0, 0])   # wins, games, rival won
+beat_by: collections.Counter[str] = collections.Counter(); rows = []; h2h = []
 for m in D:
     col = {nm(c['name']): c for c in m['colonies']}
     if ME not in col: continue          # a pull of several cells: names.json only
     me = col[ME]; pl = int(me['place']); places[pl] += 1; wins += pl == 1
     winner = [n for n, c in col.items() if c['place'] == '1'][0]
     if pl != 1: beat_by[winner] += 1
-    for n in col:
-        if n == ME: continue
-        o = opp[n]; o[1] += 1; o[0] += pl == 1; o[2] += winner == n
+    for name in col:
+        if name == ME: continue
+        o = opp[name]; o[1] += 1; o[0] += pl == 1; o[2] += winner == name
     a, b = [int(x) for x in re.findall(r'\d+', me['rating'])[:2]]
     rows.append((m['id'], pl, me['pop'], winner, col[winner]['pop'], a, b))
     if RIVAL and RIVAL in col:
@@ -67,8 +67,8 @@ else:
         if not rr: continue
         print(f'  {part} ({rr[0][0]}-{rr[-1][0]}): won {sum(r[1]==1 for r in rr)}/{len(rr)}, rating {rr[0][5]} -> {rr[-1][6]}')
 print(f'\n| Opponent | {ME} wins / games | Opponent won |\n|---|---|---|')
-for kk, (w, g, r) in sorted(opp.items(), key=lambda kv: -kv[1][1]):
-    print(f'| {kk} | {w}/{g} | {r} |')
+for kk, (w, g, rival_won) in sorted(opp.items(), key=lambda kv: -kv[1][1]):
+    print(f'| {kk} | {w}/{g} | {rival_won} |')
 print('\nLosses by winner:', ', '.join(f'{kk} {v}' for kk, v in beat_by.most_common()))
 print(f'\n| Match | {ME} place | {ME} pop | Winner | Winner pop |\n|---|---|---|---|---|')
 for r in rows:
@@ -77,8 +77,8 @@ if RIVAL:
     hi = sum(c < s for _, c, s, *_ in h2h)
     print(f'\n{ME} vs {RIVAL} in the same game: {len(h2h)} games, {ME} placed higher in {hi}, {RIVAL} in {len(h2h) - hi}.')
     print(f'| Match | {ME} place | {RIVAL} place | Winner | {ME} pop | {RIVAL} pop |\n|---|---|---|---|---|---|')
-    for r in h2h:
-        print('| ' + ' | '.join(map(str, r)) + ' |')
+    for hr in h2h:
+        print('| ' + ' | '.join(map(str, hr)) + ' |')
 os.makedirs(P.pull_dir(A.pull), exist_ok=True)
 with open(P.pull_dir(A.pull, 'names.json'), 'w', encoding='utf-8', newline='\n') as f:
     json.dump({str(m['id']): [nm(c['name']) for c in m['colonies']] for m in D}, f, ensure_ascii=False, indent=0)

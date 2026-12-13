@@ -4,6 +4,7 @@ Same measures as losses.py. Reads data/<pull>/mining/<id>.json and races/<id>.cs
 Games without --cell are left out (counted on stderr).
 Run: python -I tools/replay/games.py --pull <pull> --cell <cell> [--rival <cell>]"""
 import argparse, collections, csv, glob, gzip, json, os, statistics, sys
+from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulls as P  # noqa: E402
 ROOT = P.ROOT
@@ -23,7 +24,7 @@ if not glob.glob(os.path.join(OUT, '[0-9]*.json')):
     sys.exit(f'no mine.py output in data/{A.pull}/mining: run a pull first, then '
              f'python -I tools/replay/mine.py --pull {A.pull} (architecture/data-pulls.md)')
 TS = (50, 100, 200, 500, 1000)
-games = []; without = 0
+games: list[dict[str, Any]] = []; without = 0
 for jp in sorted(glob.glob(os.path.join(OUT, '[0-9]*.json'))):
     r = json.load(open(jp, encoding='utf-8'))
     names, pop, end = r['names'], r['pop'], r['end']
@@ -40,16 +41,16 @@ for jp in sorted(glob.glob(os.path.join(OUT, '[0-9]*.json'))):
     fx = [dict(CbyX=0, CbyX_refC=0, CbyX_refX=0, XbyC=0, XbyC_refC=0, XbyC_refX=0) for _ in range(3)]
     first_kill = None
     with gzip.open(os.path.join(OUT, 'races', f"{r['id']}.csv.gz"), 'rt') as fh:
-        for d in csv.DictReader(fh):
-            d = {k: int(v) for k, v in d.items()}
+        for raw in csv.DictReader(fh):
+            d = {k: int(v) for k, v in raw.items()}
             i = 0 if d['tDeath'] < 500 else 1 if d['tDeath'] < 1000 else 2
-            g = fx[i]
+            win = fx[i]
             if d['deadCol'] == c and d['killerCol'] == x:
-                g['CbyX'] += 1; g['CbyX_refC'] += d['fillCol'] == c; g['CbyX_refX'] += d['fillCol'] == x
+                win['CbyX'] += 1; win['CbyX_refC'] += d['fillCol'] == c; win['CbyX_refX'] += d['fillCol'] == x
                 if first_kill is None:
                     first_kill = d['tDeath']
             if d['deadCol'] == x and d['killerCol'] == c:
-                g['XbyC'] += 1; g['XbyC_refC'] += d['fillCol'] == c; g['XbyC_refX'] += d['fillCol'] == x
+                win['XbyC'] += 1; win['XbyC_refC'] += d['fillCol'] == c; win['XbyC_refX'] += d['fillCol'] == x
     games.append(dict(id=r['id'], won=won, place=pl[c], names=names, c=c, s=s, x=x, pl=pl,
                       pops={k: [at(t, k) for t in TS] + [end['pop'][k]] for k in range(len(names))},
                       reach={k: [reach(k, n) for n in (32, 128, 512)] for k in range(len(names))},
@@ -101,12 +102,12 @@ for lab, sel in ((f'{ME}, all', lambda g: [g['c']]),
 print(f'\nFights {ME} (C) vs X per window t<500 / 500-1000 / >=1000: C-by-X = C cells eaten to death by X '
       '(refilled by C / X); X-by-C likewise.\n')
 print('| Match | X | C-by-X (C/X refill) | X-by-C (C/X refill) |\n|---|---|---|---|')
-tot = {won: [collections.Counter() for _ in range(3)] for won in (True, False)}
+tot: dict[bool, list[collections.Counter[str]]] = {won: [collections.Counter() for _ in range(3)] for won in (True, False)}
 for g in games:
     f = g['fx']
-    a = ' / '.join(f"{w['CbyX']} ({w['CbyX_refC']}/{w['CbyX_refX']})" for w in f)
-    b = ' / '.join(f"{w['XbyC']} ({w['XbyC_refC']}/{w['XbyC_refX']})" for w in f)
-    print(f"| {g['id']} | {g['names'][g['x']]} | {a} | {b} |")
+    c_by_x = ' / '.join(f"{w['CbyX']} ({w['CbyX_refC']}/{w['CbyX_refX']})" for w in f)
+    x_by_c = ' / '.join(f"{w['XbyC']} ({w['XbyC_refC']}/{w['XbyC_refX']})" for w in f)
+    print(f"| {g['id']} | {g['names'][g['x']]} | {c_by_x} | {x_by_c} |")
     for i in range(3):
         tot[g['won']][i].update(f[i])
 for won in (True, False):
@@ -117,22 +118,25 @@ for won in (True, False):
 
 print('\nEarly births (t < 200) pooled by colony name over the decoded games: births per replay, child energy median, '
       'share of children with e = 2 and e >= 8, moves per replay.\n')
-pool = collections.defaultdict(lambda: [collections.Counter(), 0, 0])
+child_e: collections.defaultdict[str, collections.Counter[int]] = collections.defaultdict(collections.Counter)
+moves: collections.Counter[str] = collections.Counter()
+replays: collections.Counter[str] = collections.Counter()      # name -> games it is in (table order: most first)
 for g in games:
     for n in g['names']:
-        pool[n][2] += 1
+        replays[n] += 1
     for k, v in g['early'].items():
         ci, kind, e = k.split(',')
         n = g['names'][int(ci)]
         if kind == 'b':
-            pool[n][0][int(e)] += v
+            child_e[n][int(e)] += v
         else:
-            pool[n][1] += v
+            moves[n] += v
 print('| Colony | replays | births/replay | child e median | child e=2 % | child e>=8 % | moves/replay |\n|---|---|---|---|---|---|---|')
-for n, (ce, mv, k) in sorted(pool.items(), key=lambda kv: -kv[1][2]):
+for n, k in sorted(replays.items(), key=lambda kv: -kv[1]):
+    ce, mv = child_e[n], moves[n]
     tt = sum(ce.values()) or 1
     md = statistics.median([e for e, v in ce.items() for _ in range(v)]) if ce else None
     print(f'| {n} | {k} | {tt // k} | {md} | {100 * ce[2] / tt:.0f} | {100 * sum(v for e, v in ce.items() if e >= 8) / tt:.0f} | {mv // k} |')
 for n in (ME, RIVAL):
-    if n and n in pool:
-        print(f'\n{n} child energy histogram (t < 200, these games): ' + ', '.join(f'{e}:{v}' for e, v in sorted(pool[n][0].items())))
+    if n and n in replays:
+        print(f'\n{n} child energy histogram (t < 200, these games): ' + ', '.join(f'{e}:{v}' for e, v in sorted(child_e[n].items())))

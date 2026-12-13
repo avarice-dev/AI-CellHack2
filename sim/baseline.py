@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import validate as V
 
 nm = lambda s: re.sub(r'^\W+\s*', '', s).strip()
-pre = {}
+pre: dict[int, dict[str, int]] = {}
 import glob
 # Pre-match ratings from every data pull (validate.pulls()): saved match pages (*match-pages.json, pull 2 format),
 # summaries/<id>.json (pull 2 format), and match lists (matches-*.json) whose matches carry 'colonies'.
@@ -37,7 +37,7 @@ fit, test = V.split_sets(t)
 miss = [m for m in t if m not in pre]
 print('matches without a match page:', miss)
 real = {m: V.cells_of(t, m)[V.winner(t[m]['rows'])] for m in t}
-base = {m: max(pre[m], key=pre[m].get) for m in t if m in pre}
+base = {m: max(pre[m], key=lambda c: pre[m][c]) for m in t if m in pre}
 win = lambda p: max(range(4), key=lambda c: p[c])
 import collections
 wins = collections.Counter(real.values())

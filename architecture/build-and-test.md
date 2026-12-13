@@ -83,7 +83,7 @@ Calibration probes (`cells/calib/*.asm`) are hand-written: they get emit, asm an
 
 ## Type-check ratchet
 
-`//tools/typecheck:typecheck` runs mypy over every Python library target (`sim`, `cells`, `tools/replay`, `tools/search`, one group at a time) and fails if the error count rises above `tools/typecheck/baseline.txt`. The baseline only goes down: when a change removes errors, lower `baseline.txt` to the new count in the same commit (the test prints the number).
+`//tools/typecheck:typecheck` runs mypy over every Python library target (`sim`, `cells`, `tools/replay`, `tools/search`, one group at a time) and fails if the error count rises above `tools/typecheck/baseline.txt`. The baseline is 0, so any mypy error fails the test; fix it, with a real annotation or a code change rather than a blanket `# type: ignore`.
 
 ## Coverage
 

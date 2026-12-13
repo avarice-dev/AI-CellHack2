@@ -3,6 +3,7 @@ Reads data/<pull>/mining/<id>.json (pop per tick, names, end) and races/<id>.csv
 Games without --cell are left out (counted on stderr); the early-births table pools every decoded game.
 Run: python -I tools/replay/losses.py --pull <pull> --cell <cell>"""
 import argparse, csv, glob, gzip, json, os, sys
+from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulls as P  # noqa: E402
 ROOT = P.ROOT
@@ -43,12 +44,12 @@ for jp in sorted(glob.glob(os.path.join(OUT, '[0-9]*.json'))):
     cells = ' | '.join(f'{at(t, s)}/{at(t, w)}' for t in TS)
     print(f"| {r['id']} | {names[w]} | {cells} | {end['pop'][s]}/{end['pop'][w]} | {pk} ({tpk}) | {t90} | {tpass} |")
     # fights between S and W from the races file: deaths of S killed by W and of W killed by S, refill outcome
-    f = dict(id=r['id'], wn=names[w])
+    f: dict[Any, Any] = dict(id=r['id'], wn=names[w])     # 'id', 'wn', then window 0..2 -> counts
     for i, (a, b) in enumerate(W):
         f[i] = dict(SbyW=0, WbyS=0, SbyW_refW=0, SbyW_refS=0, WbyS_refS=0, WbyS_refW=0, cont=0, contS=0, contW=0)
     with gzip.open(os.path.join(OUT, 'races', f"{r['id']}.csv.gz"), 'rt') as fh:
-        for d in csv.DictReader(fh):
-            d = {k: int(v) for k, v in d.items()}
+        for raw in csv.DictReader(fh):
+            d = {k: int(v) for k, v in raw.items()}
             i = 0 if d['tDeath'] < 500 else 1 if d['tDeath'] < 1000 else 2
             g = f[i]; m = d['contMask']
             if d['deadCol'] == s and d['killerCol'] == w:
@@ -61,9 +62,9 @@ for jp in sorted(glob.glob(os.path.join(OUT, '[0-9]*.json'))):
     reach = lambda c, n: next((t for t, p in enumerate(pop) if p[c] >= n), None)
     first_kill = None
     with gzip.open(os.path.join(OUT, 'races', f"{r['id']}.csv.gz"), 'rt') as fh:
-        for d in csv.DictReader(fh):
-            if int(d['deadCol']) == s and int(d['killerCol']) == w:
-                first_kill = int(d['tDeath']); break     # rows are sorted by tDeath
+        for raw in csv.DictReader(fh):
+            if int(raw['deadCol']) == s and int(raw['killerCol']) == w:
+                first_kill = int(raw['tDeath']); break     # rows are sorted by tDeath
     growth.append((r['id'], names[w], [reach(s, n) for n in (8, 32, 128, 512)], [reach(w, n) for n in (8, 32, 128, 512)], first_kill))
 if without:
     print(f'{without} game(s) without {ME} left out', file=sys.stderr)
@@ -90,17 +91,20 @@ for g in growth:
 print(f'\nEarly births (t < 200), every colony in the {nrep} replays pooled by name: births, child energy median and share of'
       ' children with energy 2, moves.\n')
 import statistics, collections
-pool = collections.defaultdict(lambda: [collections.Counter(), 0, 0])     # name -> [childE counter, moves, replays]
+child_e: collections.defaultdict[str, collections.Counter[int]] = collections.defaultdict(collections.Counter)
+moves: collections.Counter[str] = collections.Counter()
+replays: collections.Counter[str] = collections.Counter()      # name -> replays it is in (table order: most first)
 for jp in sorted(glob.glob(os.path.join(OUT, '[0-9]*.json'))):
     r = json.load(open(jp, encoding='utf-8'))
-    for c, n in enumerate(r['names']):
-        pool[n][2] += 1
+    for n in r['names']:
+        replays[n] += 1
     for k, v in r.get('early', {}).items():
-        c, kind, e = k.split(','); n = r['names'][int(c)]
-        if kind == 'b': pool[n][0][int(e)] += v
-        else: pool[n][1] += v
+        col, kind, e = k.split(','); n = r['names'][int(col)]
+        if kind == 'b': child_e[n][int(e)] += v
+        else: moves[n] += v
 print('| Colony | replays | births/replay | child e median | child e=2 % | child e>=8 % | moves/replay |\n|---|---|---|---|---|---|---|')
-for n, (ce, mv, k) in sorted(pool.items(), key=lambda kv: -kv[1][2]):
-    tot = sum(ce.values()) or 1
+for n, k in sorted(replays.items(), key=lambda kv: -kv[1]):
+    ce, mv = child_e[n], moves[n]
+    births = sum(ce.values()) or 1
     med = statistics.median([e for e, v in ce.items() for _ in range(v)]) if ce else None
-    print(f'| {n} | {k} | {tot // k} | {med} | {100 * ce[2] / tot:.0f} | {100 * sum(v for e, v in ce.items() if e >= 8) / tot:.0f} | {mv // k} |')
+    print(f'| {n} | {k} | {births // k} | {med} | {100 * ce[2] / births:.0f} | {100 * sum(v for e, v in ce.items() if e >= 8) / births:.0f} | {mv // k} |')

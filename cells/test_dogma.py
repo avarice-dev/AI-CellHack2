@@ -546,8 +546,12 @@ def run_mutants(ref):
 
 if __name__ == '__main__':
     import cells_ref
-    problems = []
-    CC.fail = lambda m: (problems.append(m), print('  FAIL', m[:300]))
+    problems: list[str] = []
+
+    def fail(m):
+        problems.append(m)
+        print('  FAIL', m[:300])
+    CC.fail = fail
     path = os.path.join(HERE, 'dogma.asm')
     CC.CURRENT[0] = 'dogma'
     res = CC.assemble(path)
