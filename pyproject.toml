@@ -10,3 +10,19 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "coverage>=7.18.0",
+    "mypy>=2.4.1",
+]
+
+# Coverage under Buck2 (buck2 test ... -- --test-arg=--collect-coverage): every test process runs from the
+# repository root, so each needs its own data file (parallel) in a git-ignored folder.
+[tool.coverage.run]
+parallel = true
+data_file = "buck-out/coverage/.coverage"
+
+# The runner writes an HTML report (one per test process; run one target at a time to read it).
+[tool.coverage.html]
+directory = "buck-out/coverage/html"

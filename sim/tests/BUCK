@@ -9,6 +9,7 @@ COMMON = [
     ":helpers",
     "//cells:cells",
     "//sim:sim",
+    "//third-party/python:coverage",     # for the runner's --collect-coverage
 ]
 
 # Test modules that other test modules import (from .test_bane2 import View, ...).
