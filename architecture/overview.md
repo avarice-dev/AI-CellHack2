@@ -124,6 +124,6 @@ Historical design notes (`designs.md`), design reviews, decision records, and da
 
 - The simulator models growth and rules accurately, but is weak for fights against rival cells; local wins did not predict ladder results in the last round. See [simulator.md](simulator.md).
 - Simulator validation requires local `data/` files not in the repo. See [data-pulls.md](data-pulls.md).
-- The checker requires NASM and was run only in Linux and WSL, not native Windows.
+- The checker's assemble stage needs Docker (NASM 3.01 runs in `cells/nasm.Dockerfile`'s image), and the checker was run only in Linux and WSL, not native Windows.
 - Rival models `rsiectf`, `rvarsi`, and `rcolossus` do not match real growth; do not use them to judge a cell.
 - The name `Dogma` was used twice: an early note in `docs/archive/designs.md` used it for a dropped deep-pump idea, while the final `Dogma` was the last cell built during the ladder phase; Famine, Doctrine, and Dysphoria came after (see [cells-and-experiments.md](cells-and-experiments.md)).

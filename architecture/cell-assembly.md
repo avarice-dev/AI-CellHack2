@@ -215,7 +215,7 @@ The cells use no loops and no stack. Contagion (on its scout path) and the Bane 
 
 ## How the cells were checked
 
-`cells/check_cells.py` runs NASM, static checks, and, with Unicorn, a comparison with the Python reference ([cells-and-experiments.md](cells-and-experiments.md) has the details). Complacency was compared on 200,512 cases with no mismatches.
+`cells/check.sh` assembles each cell with NASM, then `cells/check_cells.py` runs static checks and, with Unicorn, a comparison with the Python reference ([cells-and-experiments.md](cells-and-experiments.md#the-checker) has the details). Complacency was compared on 200,512 cases with no mismatches.
 
 Passing the checker does not show that a cell works on the site, so the last check is the Sandbox: up to three opponents, 16 by 16, 500 ticks. Each match page shows the average and maximum instructions per call and a fault log. Complacency's two Sandbox games had no faults, with an average of 39 instructions per call and a maximum of 53. The simulator is a separate, approximate check: [simulator.md](simulator.md).
 

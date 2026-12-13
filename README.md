@@ -34,7 +34,7 @@ Historical records and evidence:
 | Folder | What it holds |
 |---|---|
 | `architecture/` | Canonical architecture documents. |
-| `cells/` | Cell generators (`gen_*.py`), generated assembly (`*.asm`), `check_cells.py`, `vex_emu.py`, and `calib/` probes. |
+| `cells/` | Cell generators (`gen_*.py`), generated assembly (`*.asm`), the checker (`check.sh`, `check_cells.py`, `assemble.sh`, `nasm.Dockerfile`), `vex_emu.py`, and `calib/` probes. |
 | `sim/` | Python simulator, batch runners, and unit tests in `sim/tests/`; output goes to `sim/out/` (git-ignored). See [sim/README.md](sim/README.md). |
 | `tools/` | Replay tools (`tools/replay/`, see [data-pulls.md](architecture/data-pulls.md#tools)), opening search (`tools/search/`), and tool tests (`tools/tests/`). |
 | `docs/` | Official game rules (PDF), `cellhack.inc` (interface version 4, ruleset version 9), five open bots in `docs/bots/`, `docs/cell_names.txt`, `docs/evidence/`, and `docs/archive/`. |
@@ -63,11 +63,11 @@ Run these commands from the repository root (Python 3.12+ recommended; the simul
    ```
    Plays 24 games (~12–15 minutes; add `--seeds 1` for ~1 minute) and writes results to `sim/out/`.
 
-3. **Build and check a cell** (Linux or WSL with NASM; Unicorn via `uv run` for emulation checks; known working versions: NASM 3.01, Unicorn 2.1.4, Python 3.12 managed by uv):
+3. **Build and check a cell** (Linux or WSL with Docker; NASM 3.01 runs in a small Alpine image that `cells/check.sh` builds on first use, and Unicorn 2.1.4 runs on the host via `uv run`):
    ```bash
    uv run python cells/gen_misfortune2.py      # writes cells/misfortune2.asm (Misfortune v3)
-   uv run python cells/check_cells.py --only misfortune2
+   cells/check.sh --only misfortune2           # emit, assemble (NASM in Docker), check
    ```
-   Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests (also NASM and Unicorn): `uv run python cells/test_dogma.py`, `uv run python cells/test_gen_dysphoria.py -v`, and `uv run python cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
+   Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests, which read the NASM outputs in `cells/build/`, so run `cells/check.sh --only dogma,dysphoria` first: `uv run python cells/test_dogma.py`, `uv run python cells/test_gen_dysphoria.py -v`, and `uv run python cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
 
 4. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Each tool in `tools/replay/` requires `--pull <pull>`.

@@ -50,11 +50,19 @@ Counts include every executed instruction, taken jumps, and the final `ret` (Ref
 
 ## The checker
 
-`cells/check_cells.py` runs from the repository root in Linux (or WSL on Windows). It requires NASM; the Unicorn emulator is optional (without it, only static checks run).
+The checker assembles each cell exactly as the server does and then checks the bytes NASM produced. It runs in three stages so that only the middle one needs NASM, which runs in Docker rather than on the host. `cells/check.sh` runs all three from the repository root in Linux (or WSL on Windows); its arguments, such as `--only dogma`, go to stages 1 and 3.
+
+| Stage | Command | Runs in | Output |
+|---|---|---|---|
+| 1. Emit | `uv run python cells/check_cells.py emit` | Host, Python | `cells/build/<unit>.full.asm` (server header, `docs/cellhack.inc`, source, symbol map line) and `manifest.txt` |
+| 2. Assemble | `sh cells/assemble.sh cells/build` | `cellhack2-nasm:3.01` image (`cells/nasm.Dockerfile`, Alpine with NASM 3.01) | `.bin`, `.lst`, `.map`, NASM's stderr, and a status line with the exit code and the SHA-256 of the input |
+| 3. Check | `uv run python cells/check_cells.py check` | Host, Python with Unicorn | The checks below; exit code |
+
+A *unit* is one NASM input: a cell, or a generated variant that a check needs (the VEX self-test, the Dysphoria planted mutants, the Dogma ablation variants and mutants). Stage 3 rebuilds each unit's input in memory and refuses outputs assembled from a different input, so a stale `cells/build/` fails the check instead of checking old bytes. A unit that does not assemble is reported by stage 3; for a planted mutant that counts as caught. The Unicorn emulator is optional (without it, only static checks run).
 
 - **Static checks:** Source under 64 KB, binary under size limit, no forbidden directives, tables hold valid actions and labels, and instructions are on the allowed list (Unicorn accepts instructions such as `popcnt` that the site rejects).
 - **Emulator comparison:** Unicorn runs each cell and `sim/cells_ref.py` on identical inputs and requires matching outputs.
-- **Per-cell tests:** `--only dogma` runs `cells/test_dogma.py`; `--only dysphoria` runs the Dysphoria parity sweeps and planted mutants from `check_cells.py` itself. `cells/test_gen_dysphoria.py` and `cells/test_check_dysphoria.py` are the matching generator and integration tests.
+- **Per-cell tests:** `--only dogma` runs `cells/test_dogma.py`; `--only dysphoria` runs the Dysphoria parity sweeps and planted mutants from `check_cells.py` itself. `cells/test_gen_dysphoria.py` and `cells/test_check_dysphoria.py` are the matching generator and integration tests. All three read the outputs in `cells/build/`, so run `cells/check.sh --only dogma,dysphoria` first.
 - **Calibration probes:** With Unicorn, reports the instruction count of each probe in `cells/calib/`.
 - **Result:** Prints `ALL CHECKS PASSED`, or `ALL OTHER CHECKS PASSED` (exit code 0) when only the shelved VEX cells (`woe`, `conceit`, `endemic`) fail as expected. Any other failure exits with code 1.
 
