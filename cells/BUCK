@@ -26,7 +26,8 @@ python_library(
     ),
     deps = [
         "//docs:cellhack_inc",
-        "//sim:sim",
+        "//sim:cells_ref",         # the only sim modules cells/*.py import
+        "//sim:misfortune_dump",   # (check_cells.py, for the misfortune check)
         "//third-party/python:unicorn",
     ],
     visibility = ["PUBLIC"],

@@ -6,6 +6,8 @@
 # //cells:src_<cell> for each cells/<cell>.asm it opens, so editing one .asm reaches only the tests that read it.
 # The lib_test_* libraries import only names and path strings from their test files, so they carry no cells/.
 #
+# sim/: every test gets //sim:sim; SIM_EXTRA adds the sim modules outside it (see sim/BUCK) that a test imports.
+#
 # needs-data: the test reads the local data/ pulls (pull2..pull5), which are not in the repository.  Leave
 # these out with `buck2 test //sim/... --exclude needs-data`.  Only test_reference_data and test_batch_data carry
 # it: test_batch's data-free tests stay in test_batch.py, unlabelled.
@@ -32,7 +34,7 @@ python_library(
 python_library(
     name = "lib_test_batch",
     srcs = ["test_batch.py"],
-    deps = COMMON,
+    deps = COMMON + ["//sim:batch"],
 )
 
 python_library(
@@ -89,11 +91,19 @@ TESTS = {
     "test_vex_emu": ([], [], []),
 }
 
+SIM_EXTRA = {
+    "test_batch": ["//sim:batch"],
+    "test_dysphoria_bench": ["//sim:dysphoria_bench"],
+    "test_generic_pulls": ["//sim:batch"],
+    "test_misfortune_runner": ["//sim:misfortune_runner"],
+    "test_schism": ["//sim:growth"],
+}
+
 [
     python_test(
         name = name,
         srcs = [name + ".py"],
-        deps = COMMON + extra + (
+        deps = COMMON + extra + SIM_EXTRA.get(name, []) + (
             [] if cells == None else ["//cells:cells"] + ["//cells:src_" + c for c in cells]
         ),
         labels = labels,

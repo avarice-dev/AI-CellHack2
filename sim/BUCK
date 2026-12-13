@@ -1,8 +1,97 @@
 # The simulator.  base_module = "" puts every module at the top level, as running from sim/ does, so
 # bare imports (import engine, import cells_ref) work in any target and in any import order.
+#
+# Split by importer, so an edit reaches only the tests that can load the module:
+#
+#   engine            the rules engine; it imports no other sim module.
+#   cells_ref         the reference cells (engine only): all that cells/*.py import, besides misfortune_dump, so
+#                     editing the rest of the simulator does not reach the cell chains.
+#   sim               the library every sim test uses (it exports engine and cells_ref).  run, experiments,
+#                     treadmill and validate import each other, and policies loads rivals by name
+#                     (POLICY_MODULES), so they share a target.
+#   <module>          a module that only some tests (or cells/check_cells.py) import, on top of :sim.
+#   scripts           runner and research scripts nothing imports: no test reaches them, only the mypy
+#                     ratchet (//tools/typecheck), which must list every target here.
+#
+# A new sim/*.py goes in one of these lists; loading this file fails while one is missing.
+
 python_library(
-    name = "sim",
-    srcs = glob(["*.py"]),
+    name = "engine",
+    srcs = ["engine.py"],
     base_module = "",
     visibility = ["PUBLIC"],
+)
+
+python_library(
+    name = "cells_ref",
+    srcs = ["cells_ref.py"],
+    base_module = "",
+    deps = [":engine"],
+    visibility = ["PUBLIC"],
+)
+
+SIM = [
+    "bots.py",
+    "experiments.py",
+    "policies.py",
+    "rivals.py",
+    "run.py",
+    "treadmill.py",
+    "validate.py",
+]
+
+python_library(
+    name = "sim",
+    srcs = SIM,
+    base_module = "",
+    deps = [
+        ":cells_ref",
+        ":engine",
+    ],
+    visibility = ["PUBLIC"],
+)
+
+# module -> who imports it
+MODULES = {
+    "batch": "test_batch, test_batch_data, test_generic_pulls",
+    "dysphoria_bench": "test_dysphoria_bench",
+    "growth": "test_schism",
+    "misfortune_dump": "cells/check_cells.py (check of misfortune); needs only cells_ref",
+    "misfortune_runner": "test_misfortune_runner; the scripts hold_off_runner and armed_children_runner",
+}
+
+[
+    python_library(
+        name = name,
+        srcs = [name + ".py"],
+        base_module = "",
+        deps = [":cells_ref"] if name == "misfortune_dump" else [":sim"],
+        visibility = ["PUBLIC"],
+    )
+    for name in MODULES
+]
+
+SCRIPTS = [
+    "armed_children_runner.py",
+    "baseline.py",
+    "ceiling.py",
+    "dogma_runner.py",
+    "hold_off_runner.py",
+    "replay_check.py",
+]
+
+# Every sim/*.py must be in a target, or the typecheck stops seeing it: fail at load time instead.
+_UNLISTED = [f for f in glob(["*.py"]) if f not in ["engine.py", "cells_ref.py"] + SIM + SCRIPTS + [m + ".py" for m in MODULES]]
+
+_UNLISTED and fail("sim/BUCK: add to a target (SIM, MODULES or SCRIPTS): " + ", ".join(_UNLISTED))
+
+python_library(
+    name = "scripts",
+    srcs = SCRIPTS,
+    base_module = "",
+    deps = [
+        ":misfortune_runner",
+        ":sim",
+    ],
+    visibility = ["//tools/typecheck/..."],
 )
