@@ -21,14 +21,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
-import gen_scourge as S  # noqa: E402
+import lib_asm as A  # noqa: E402
 import gen_bane2 as B2  # noqa: E402
 
 Q_MAX = 7               # most queued bites (the queue is 8 bytes; one is dropped by the first shift)
 Q_MIN = 3               # least queued bites for a target that survives this bite (it may be fed from behind)
 MEM_Q = 8
-ENERGY_OFF = tuple(64 + i for i in B2.DIR_IDX)   # VIEW_ENERGIES = 64: view offset of the neighbour's energy
+ENERGY_OFF = tuple(64 + i for i in A.NEIGHBOUR_IDX)   # VIEW_ENERGIES = 64: view offset of the neighbour's energy
 
 
 def queue_len(energy, q_max=Q_MAX, q_min=Q_MIN):
@@ -41,7 +40,7 @@ def queue_len(energy, q_max=Q_MAX, q_min=Q_MIN):
 
 def queue_value(direction, n):
     """The qword written to the memory: n bytes of EAT + direction in bytes 1..n."""
-    return sum((G.ACT_EAT + direction) << (8 * i) for i in range(1, n + 1))
+    return sum((A.ACT_EAT + direction) << (8 * i) for i in range(1, n + 1))
 
 
 HEADER = """\

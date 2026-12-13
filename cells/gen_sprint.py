@@ -5,91 +5,19 @@
 The output has no org/bits/section/%include: the server prepends
 `bits 64 / org CODE_BASE / default rel / <cellhack.inc>` and assembles with `nasm -f bin`.
 
-Mask layout (pmovmskb of a 16-byte window starting at view index 7 = VIEW_UP):
-    lane 0 = idx 7 UP, lane 4 = idx 11 LEFT, lane 5 = idx 12 self, lane 6 = idx 13 RIGHT,
-    lane 10 = idx 17 DOWN.  Only lanes 0, 4, 6, 10 can ever be set (every other lane is compared
-    against 0xFF, which no view cell type holds), so masks are 0..0x451 (1106 entries).
-
-The functions fight_table() and split_table() are also imported by sim/tests/test_cells_ref.py, which
-checks them against the independent Python reference sim/cells_ref.py.
+The mask layout, the bite and split tables and the emitters are the shared toolkit (cells/lib_asm.py); this file
+holds Sprint's code and its numbers.
 """
 
 import os
+import sys
 
-DIR_UP, DIR_RIGHT, DIR_DOWN, DIR_LEFT = 0, 1, 2, 3
-DIR_NAMES = ('up', 'right', 'down', 'left')
-LANE = {DIR_UP: 0, DIR_LEFT: 4, DIR_RIGHT: 6, DIR_DOWN: 10}   # mask bit of each direction
-N_MASKS = 0x451 + 1                                           # 1106
-ACT_REST, ACT_SPLIT, ACT_EAT = 0x01, 0x20, 0x30
-
-FIGHT_PRIO = (DIR_DOWN, DIR_LEFT, DIR_UP, DIR_RIGHT)   # multi-enemy bite order
-SPLIT_PRIO = (DIR_DOWN, DIR_RIGHT, DIR_UP, DIR_LEFT)   # split order (home corner unknown: fixed)
-OPPOSITE = {DIR_UP: DIR_DOWN, DIR_DOWN: DIR_UP, DIR_LEFT: DIR_RIGHT, DIR_RIGHT: DIR_LEFT}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_asm as A  # noqa: E402
 
 SPLIT_MIN = 5
 THREAT_MIN = 16      # split threshold while an enemy is anywhere in the 5x5 view
 LATE_TICK = 2980     # from this tick on the threshold is SPLIT_MIN regardless of enemies
-
-
-def mask_of(dirs):
-    m = 0
-    for d in dirs:
-        m |= 1 << LANE[d]
-    return m
-
-
-def subsets():
-    for bits in range(16):
-        yield [d for d in range(4) if bits >> d & 1]
-
-
-def fight_dir(enemies):
-    """Direction to bite for a non-empty list of adjacent enemy directions."""
-    if len(enemies) == 3:
-        (free,) = [d for d in range(4) if d not in enemies]
-        return OPPOSITE[free]
-    for d in FIGHT_PRIO:
-        if d in enemies:
-            return d
-    raise ValueError('no enemy')
-
-
-def fight_table():
-    """{mask: dir} for every reachable non-zero mask.  Mask 0 is the slow path; the rest is the stub."""
-    return {mask_of(s): fight_dir(s) for s in subsets() if s}
-
-
-def split_table():
-    """{mask: action byte} for every reachable mask (bits = empty adjacent squares)."""
-    t = {}
-    for s in subsets():
-        act = ACT_REST
-        for d in SPLIT_PRIO:
-            if d in s:
-                act = ACT_SPLIT + d
-                break
-        t[mask_of(s)] = act
-    return t
-
-
-def emit_runs(entries, filler, directive):
-    """Lines for a table of N_MASKS entries: explicit entries, gaps as `times n <directive> filler`."""
-    out, pos = [], 0
-    for m in sorted(entries):
-        if m > pos:
-            out.append('\ttimes %d %s %s' % (m - pos, directive, filler))
-        out.append('\t%s %s\t\t; mask 0x%03x' % (directive, entries[m], m))
-        pos = m + 1
-    if pos < N_MASKS:
-        out.append('\ttimes %d %s %s' % (N_MASKS - pos, directive, filler))
-    return out
-
-
-def lanes16(default, **lanes):
-    b = [default] * 16
-    for k, v in lanes.items():
-        b[int(k[1:])] = v
-    return ', '.join('0x%02x' % x for x in b)
 
 
 HEADER = """\
@@ -183,21 +111,18 @@ fight_tbl:
 
 
 def generate():
-    p = {'smin': SPLIT_MIN, 'tmin': THREAT_MIN, 'late': LATE_TICK, 'n': N_MASKS,
-         'kenemy': lanes16(0xFF, l0=2, l4=2, l6=2, l10=2),
-         'kempty': lanes16(0xFF, l0=0, l4=0, l6=0, l10=0),
-         'ktwolo': lanes16(2, l12=0xFF),
-         'ktwohi': lanes16(2, l3=0xFF)}
+    p = {'smin': SPLIT_MIN, 'tmin': THREAT_MIN, 'late': LATE_TICK, 'n': A.N_MASKS,
+         'kenemy': A.K_ENEMY, 'kempty': A.K_EMPTY, 'ktwolo': A.K_TWO_LO, 'ktwohi': A.K_TWO_HI}
     lines = [HEADER % p + CODE % p]
     fe = {0: 'slow'}
-    for m, d in fight_table().items():
-        fe[m] = 'eat_' + DIR_NAMES[d]
-    lines += emit_runs(fe, 'stub', 'dq')
+    for m, d in A.fight_table().items():
+        fe[m] = 'eat_' + A.DIR_NAMES[d]
+    lines += A.emit_runs(fe, 'stub', 'dq')
     lines.append('fight_tbl_end:')
     lines.append('')
-    lines.append('; ---- split_tbl: %d bytes, index = empty-adjacent mask' % N_MASKS)
+    lines.append('; ---- split_tbl: %d bytes, index = empty-adjacent mask' % A.N_MASKS)
     lines.append('split_tbl:')
-    lines += emit_runs({m: '0x%02x' % a for m, a in split_table().items()}, '0x%02x' % ACT_REST, 'db')
+    lines += A.emit_runs({m: '0x%02x' % a for m, a in A.split_table().items()}, '0x%02x' % A.ACT_REST, 'db')
     lines.append('split_tbl_end:')
     return '\n'.join(lines) + '\n'
 

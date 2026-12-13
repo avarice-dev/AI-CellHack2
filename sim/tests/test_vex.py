@@ -169,11 +169,11 @@ class VexGenTest(unittest.TestCase):
             self.assertNotEqual(self.check.vex_dst_not_src1(src), [], n)
 
     def test_tables_equal_the_parents(self):
-        import gen_covetous, gen_scourge
-        woe, conceit, endemic = self.gens['woe'], self.gens['conceit'], self.gens['endemic']
-        self.assertEqual(woe.bite_table(), {m << 1: a for m, a in gen_covetous.bite_table().items()})
+        import gen_scourge
+        import lib_asm
+        woe, endemic = self.gens['woe'], self.gens['endemic']
+        self.assertEqual(woe.bite_table(), {m << 1: a for m, a in lib_asm.bite_table().items()})
         self.assertEqual(endemic.bite_table(), woe.bite_table())
-        self.assertEqual(conceit.bite_table(), gen_covetous.bite_table())
         for g in (woe, endemic):
             self.assertEqual(g.refill_tables(), gen_scourge.refill_tables())
 

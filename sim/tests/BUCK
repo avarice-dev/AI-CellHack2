@@ -121,18 +121,18 @@ _STALE and fail("sim/tests/BUCK: NARROW names a test not in TESTS: " + ", ".join
 # test file -> the cells/*.py modules it loads (by path or import), when its TESTS entry is not None.
 CELLS_PY = {
     "test_bane2": ["gen_bane2"],
-    "test_bane3": ["gen_bane3", "gen_covetous"],
-    "test_cells_ref": ["gen_sprint"],
+    "test_bane3": ["gen_bane3", "lib_asm"],
+    "test_cells_ref": ["gen_sprint", "lib_asm"],
     "test_complacency": ["check_cells", "gen_complacency"],
     "test_contagion": ["gen_contagion", "gen_scourge"],
     "test_conviction": ["gen_conviction"],
-    "test_covetous": ["gen_covetous"],
+    "test_covetous": ["gen_covetous", "lib_asm"],
     "test_depravity": ["check_cells", "gen_depravity"],
     "test_penalty": ["gen_penalty"],
     "test_pestilence": ["check_cells", "gen_pestilence", "gen_schism"],
     "test_schism": ["check_cells", "gen_schism"],
-    "test_scourge": ["gen_scourge"],
-    "test_vex": ["check_cells", "gen_conceit", "gen_covetous", "gen_endemic", "gen_scourge", "gen_woe"],
+    "test_scourge": ["gen_scourge", "lib_refill"],
+    "test_vex": ["check_cells", "gen_conceit", "gen_endemic", "gen_scourge", "gen_woe", "lib_asm"],
     "test_vex_emu": ["check_cells"],
 }
 

@@ -26,7 +26,9 @@ sys.path.insert(0, os.path.join(ROOT, 'sim'))
 
 import gen_dogma as D  # noqa: E402
 import gen_scourge as S  # noqa: E402
-import gen_covetous as C  # noqa: E402
+import lib_asm as A  # noqa: E402
+import lib_refill as R  # noqa: E402
+import lib_walker as WK  # noqa: E402
 import check_cells as CC  # noqa: E402
 
 IDX = (7, 13, 17, 11)
@@ -82,12 +84,12 @@ def check_dogma(path, blob, syms, lst, res=None):
     def tb(name, n):
         o = syms[name] - CC.CODE_BASE
         return blob[o:o + n]
-    exp = {'bite_tbl': bytes(C.bite_table().get(m, 0) for m in range(1106)),
-           'act_tbl': bytes(S.refill_tables()[0].get(m, 0) for m in range(S.N_REFILL)),
-           'thr_tbl': bytes(S.refill_tables()[1].get(m, 255) for m in range(S.N_REFILL)),
+    exp = {'bite_tbl': bytes(A.bite_table().get(m, 0) for m in range(A.N_MASKS)),
+           'act_tbl': bytes(S.refill_tables()[0].get(m, 0) for m in range(R.N_REFILL)),
+           'thr_tbl': bytes(S.refill_tables()[1].get(m, 255) for m in range(R.N_REFILL)),
            'kmask_tbl': b''.join(struct.pack('<Q', D.kmask(te)) for te in range(256)),
-           'open_lo': bytes(D.open_lo(m) for m in range(256)), 'open_hi': bytes(D.open_hi(m) for m in range(256)),
-           'dir_pick_tbl': bytes(D.dir_pick(i) for i in range(1024)), 'd2_tbl': bytes(D.D2_TBL),
+           'open_lo': bytes(WK.open_lo(m) for m in range(256)), 'open_hi': bytes(WK.open_hi(m) for m in range(256)),
+           'dir_pick_tbl': bytes(WK.dir_pick(i) for i in range(1024)), 'd2_tbl': bytes(WK.D2_TBL),
            'kOpen7': bytes(16)}
     for name, want in exp.items():
         if tb(name, len(want)) != want:

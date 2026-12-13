@@ -5,22 +5,20 @@ empty-gated defensive Hold).  Tables are never written by hand.
     python3 cells/gen_dysphoria.py        # writes cells/dysphoria.asm next to this file
 
 Spec: plans/siectf-dethrone/build/requirements.md (REQ-001..REQ-006); plan: plans/siectf-dethrone/build/
-implementation-plan.md.  Reference policy: sim/cells_ref.make_dysphoria().  Written from scratch: only pure table
-builders are imported (gen_covetous.bite_table, gen_scourge.refill_tables / emit_table, gen_dogma.open_lo /
-open_hi / dir_pick / D2_TBL, gen_misfortune.pattern_row, gen_sprint.lanes16 / emit_runs, gen_bane2.DIR_IDX);
-no generated .asm text is spliced.
+implementation-plan.md.  Reference policy: sim/cells_ref.make_dysphoria().  Written from scratch: only the shared
+table builders are imported (cells/lib_asm.py: bite_table, lanes16, emit_runs / emit_table, NEIGHBOUR_IDX;
+lib_refill.py: gate 1; lib_walker.py: open_lo / open_hi / dir_pick / D2_TBL; lib_armed.py: pattern_row); no
+generated .asm text is spliced.
 """
 
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
-import gen_bane2 as B2  # noqa: E402
-import gen_scourge as S  # noqa: E402
-import gen_covetous as C  # noqa: E402
-import gen_misfortune as M  # noqa: E402
-import gen_dogma as DG  # noqa: E402
+import lib_asm as A  # noqa: E402
+import lib_refill as R  # noqa: E402
+import lib_armed as AR  # noqa: E402
+import lib_walker as WK  # noqa: E402
 
 MEM_E0, SLOT0 = 8, 13
 K_ROOT, K_LONG, K_SHORT = 10, 9, 3        # REQ-003 (locked by plan Task 2)
@@ -32,7 +30,7 @@ T_NOFEED = 120
 FEED_MIN, FEED_CEIL, FEED_MARGIN = 8, 47, 3
 LIFT_DONOR_MIN, LIFT_LO, LIFT_HI = 6, 46, 49
 HOLD_FLOOR = 48
-IDX = B2.DIR_IDX                          # (7, 13, 17, 11): view index of UP, RIGHT, DOWN, LEFT
+IDX = A.NEIGHBOUR_IDX                          # (7, 13, 17, 11): view index of UP, RIGHT, DOWN, LEFT
 ENERGY_OFF = tuple(64 + i for i in IDX)   # VIEW_ENERGIES = 64
 DIRN = ('up', 'right', 'down', 'left')
 ARM_STUBS = ('UP', 'RIGHT', 'DOWN', 'LEFT')
@@ -50,13 +48,6 @@ def ring_mask(name):
 def k_of(te, k_max=K_MAX):
     """Bites still needed after this one for a target of energy te (te & 63, as Misfortune), at most k_max."""
     return max(0, min(k_max, ((te & 63) + 1) // 2 - 1))
-
-
-def _db(label, vals, comment, per=16):
-    out = ['%s:\t\t\t; %s' % (label, comment)]
-    for i in range(0, len(vals), per):
-        out.append('\tdb ' + ', '.join('%d' % v for v in vals[i:i + per]))
-    return '\n'.join(out) + '\n'
 
 
 HEADER = """\
@@ -356,28 +347,25 @@ def generate(k_root=K_ROOT, k_long=K_LONG, k_short=K_SHORT, k_max=K_MAX, refill_
     out.append(ORIENT)
     out.append(BOXED % p)
     out.append('\n; ---- constants (legacy-SSE memory operands must be 16-byte aligned; each is 16 bytes)\n\talign 16')
-    out.append('kEnemy:\tdb %s\t; 2 at UP / LEFT / RIGHT / DOWN lanes (window idx 7..22)'
-               % G.lanes16(0xFF, l0=2, l4=2, l6=2, l10=2))
-    kref = {'l%d' % (i - S.WIN): 0 for i in S.EMPTY_IDX.values()}
-    kref.update({'l%d' % (i - S.WIN): 2 for i in S.ENEMY_IDX})
-    out.append('kRefill:\tdb %s\t; window idx 6..21: 0 at neighbours, 2 at 6/8/10/14/16/18' % G.lanes16(0xFF, **kref))
-    out.append('kNearLo:\tdb %s\t; idx 0..15: 2 at 6 and 8' % G.lanes16(0xFF, l6=2, l8=2))
-    out.append('kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18' % G.lanes16(0xFF, l7=2, l9=2))
+    out.append('kEnemy:\tdb %s\t; 2 at UP / LEFT / RIGHT / DOWN lanes (window idx 7..22)' % A.K_ENEMY)
+    out.append('kRefill:\tdb %s\t; window idx 6..21: 0 at neighbours, 2 at 6/8/10/14/16/18' % R.K_REFILL)
+    out.append('kNearLo:\tdb %s\t; idx 0..15: 2 at 6 and 8' % A.lanes16(0xFF, l6=2, l8=2))
+    out.append('kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18' % A.lanes16(0xFF, l7=2, l9=2))
     out.append('kOpen7:\tdb %s\t; idx 2..17: 0 = empty' % ', '.join(['0x00'] * 16))
     out.append('kFriendOrtho:\tdb %s\t; window idx 7..22: 1 at UP / LEFT / RIGHT / DOWN lanes'
-               % G.lanes16(0xFF, l0=1, l4=1, l6=1, l10=1))
+               % A.lanes16(0xFF, l0=1, l4=1, l6=1, l10=1))
     for v in (48, 49, 50):
         out.append('kE%d:\tdb %s\t; energy %d in every lane' % (v, ', '.join(['%d' % v] * 16), v))
     out.append('kHoldRingLo:\tdb %s\t; idx 0..15: 2 (CELL_ENEMY) at %s'
-               % (G.lanes16(0xFF, **{'l%d' % sq: 2 for sq in RING_LO}), ', '.join(map(str, RING_LO))))
+               % (A.lanes16(0xFF, **{'l%d' % sq: 2 for sq in RING_LO}), ', '.join(map(str, RING_LO))))
     out.append('kHoldRingHi:\tdb %s\t; idx 9..24: 2 at %s'
-               % (G.lanes16(0xFF, **{'l%d' % (sq - 9): 2 for sq in RING_HI}), ', '.join(map(str, RING_HI))))
+               % (A.lanes16(0xFF, **{'l%d' % (sq - 9): 2 for sq in RING_HI}), ', '.join(map(str, RING_HI))))
     out.append('kEmptyRingLo:\tdb %s\t; idx 0..15: 0 (CELL_EMPTY) at %s'
-               % (G.lanes16(0xFF, **{'l%d' % sq: 0 for sq in RING_LO}), ', '.join(map(str, RING_LO))))
+               % (A.lanes16(0xFF, **{'l%d' % sq: 0 for sq in RING_LO}), ', '.join(map(str, RING_LO))))
     out.append('kEmptyRingHi:\tdb %s\t; idx 9..24: 0 at %s'
-               % (G.lanes16(0xFF, **{'l%d' % (sq - 9): 0 for sq in RING_HI}), ', '.join(map(str, RING_HI))))
+               % (A.lanes16(0xFF, **{'l%d' % (sq - 9): 0 for sq in RING_HI}), ', '.join(map(str, RING_HI))))
     out.append('dir_idx:\tdb %s\t; view index of the neighbour UP, RIGHT, DOWN, LEFT' % ', '.join('%d' % i for i in IDX))
-    out.append('d2_tbl:\tdb %s\t; cell type at idx 22 -> bit 6 when empty' % ', '.join('%d' % v for v in DG.D2_TBL))
+    out.append('d2_tbl:\tdb %s\t; cell type at idx 22 -> bit 6 when empty' % ', '.join('%d' % v for v in WK.D2_TBL))
     out.append('arm_tbl:\t\t\t; jump target per direction (rax = ACT_EAT + d)')
     out.append('\tdq arm_up, arm_right, arm_down, arm_left')
     out.append('')
@@ -387,26 +375,26 @@ def generate(k_root=K_ROOT, k_long=K_LONG, k_short=K_SHORT, k_max=K_MAX, refill_
     out.append('pat1_tbl:\t\t\t; 16-byte rows (d, k): slots e0 - 4 .. e0 + 11')
     for d in range(4):
         for k in range(k_max + 1):
-            out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in M.pattern_row(d, k)), d, k))
+            out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in AR.pattern_row(d, k)), d, k))
     out.append('')
-    out.append(_db('open_lo', [DG.open_lo(m) for m in range(256)], 'by pmovmskb low byte: UP -> 1, UP2 -> 16'))
-    out.append(_db('open_hi', [DG.open_hi(m) for m in range(256)], 'by pmovmskb high byte: R 2, D 4, L 8, R2 32, L2 128'))
-    out.append(_db('dir_pick_tbl', [DG.dir_pick(i) for i in range(1024)],
+    out.append(A.db_block('open_lo', [WK.open_lo(m) for m in range(256)], 'by pmovmskb low byte: UP -> 1, UP2 -> 16'))
+    out.append(A.db_block('open_hi', [WK.open_hi(m) for m in range(256)], 'by pmovmskb high byte: R 2, D 4, L 8, R2 32, L2 128'))
+    out.append(A.db_block('dir_pick_tbl', [WK.dir_pick(i) for i in range(1024)],
                    'index start << 8 | plus2 << 4 | ortho -> direction', per=32))
-    out.append('; ---- bite_tbl: %d bytes, index = adjacent-enemy mask; 0 = no enemy' % G.N_MASKS)
+    out.append('; ---- bite_tbl: %d bytes, index = adjacent-enemy mask; 0 = no enemy' % A.N_MASKS)
     out.append('bite_tbl:')
-    out += G.emit_runs({m: '0x%02x' % a for m, a in C.bite_table().items()}, '0x00', 'db')
+    out += A.emit_runs({m: '0x%02x' % a for m, a in A.bite_table().items()}, '0x00', 'db')
     out.append('bite_tbl_end:')
     out.append('')
-    act, thr = S.refill_tables(refill_min=refill_min, threat_min=THREAT_MIN)
-    out.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed' % S.N_REFILL)
+    act, thr = R.refill_tables(refill_min=refill_min, threat_min=THREAT_MIN)
+    out.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed' % R.N_REFILL)
     out.append('act_tbl:')
-    out += S.emit_table(act, S.N_REFILL, 0)
+    out += A.emit_table(act, R.N_REFILL, 0)
     out.append('act_tbl_end:')
     out.append('')
-    out.append('; ---- thr_tbl: %d bytes, index = gate-1 mask; energy needed (255 = boxed)' % S.N_REFILL)
+    out.append('; ---- thr_tbl: %d bytes, index = gate-1 mask; energy needed (255 = boxed)' % R.N_REFILL)
     out.append('thr_tbl:')
-    out += S.emit_table(thr, S.N_REFILL, 255)
+    out += A.emit_table(thr, R.N_REFILL, 255)
     out.append('thr_tbl_end:')
     return '\n'.join(out) + '\n'
 

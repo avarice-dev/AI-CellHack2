@@ -12,8 +12,8 @@ ring_e, ring_z, en_up/right/down/left, cap_tbl, c2e_tbl, c2z_tbl -- ~2.5 KB) as 
 replaces the Cap B pull with a different, cheaper boxed rule.  The parts the spec asks to reuse verbatim
 (the 2-instruction armed bite, the 17-instruction arm_tbl variant, the standard 64-byte memory map, the
 two-tier walker) are reused by importing the *table-generating functions* of the modules that already
-built and checker-verified them (gen_misfortune's k_of/pattern_row, gen_covetous's bite_table,
-gen_scourge's refill_tables, gen_bane2's DIR_IDX) -- not by copying their generated .asm text.
+built and checker-verified them (the shared cells/lib_armed.py's pattern_row, lib_asm's bite_table and
+NEIGHBOUR_IDX, lib_refill's gate 1, and gen_misfortune's k_of) -- not by copying their generated .asm text.
 
 Memory (identical to Bane v2 / Misfortune / Dogma): [0] bearing, [1] steps left, [4..7] (x | y << 16) of the
 square this cell last split from; [8] e0, the energy at the last arming; [13 + e] slot(e) for e = 0..50
@@ -55,10 +55,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
-import gen_bane2 as B2  # noqa: E402
+import lib_asm as A  # noqa: E402
+import lib_refill as R  # noqa: E402
+import lib_armed as AR  # noqa: E402
 import gen_scourge as S  # noqa: E402
-import gen_covetous as C  # noqa: E402
 import gen_misfortune as M  # noqa: E402
 
 MEM_E0, SLOT0 = 8, 13
@@ -68,7 +68,7 @@ T_NOFEED = 100                     # global zero-feed tick gate (OQ-2)
 FEED_MIN = 6                       # my own energy to attempt a boxed feed
 FEED_CEIL = 48                     # feed a friend only if its energy is below this (not already near the cap)
 HOLD_FLOOR = 48                    # boxed defensive hold: eat an orthogonal friend only at/above this energy (OQ-2)
-IDX = B2.DIR_IDX                   # (7, 13, 17, 11): view index of the neighbour UP, RIGHT, DOWN, LEFT
+IDX = A.NEIGHBOUR_IDX                   # (7, 13, 17, 11): view index of the neighbour UP, RIGHT, DOWN, LEFT
 ENERGY_OFF = tuple(64 + i for i in IDX)   # VIEW_ENERGIES = 64
 DIRN = ('up', 'right', 'down', 'left')
 ARM_STUBS = ('UP', 'RIGHT', 'DOWN', 'LEFT')
@@ -86,13 +86,6 @@ def _ring_mask(name):
     OR'd (via `por` on the compare results, before a single `pmovmskb`) without any bit colliding between two
     different squares."""
     return sum(1 << sq if sq <= 15 else 1 << (sq - 9) for sq in HOLD_RING[name])
-
-
-def _db(label, vals, comment, per=16):
-    out = ['%s:\t\t\t; %s' % (label, comment)]
-    for i in range(0, len(vals), per):
-        out.append('\tdb ' + ', '.join('%d' % v for v in vals[i:i + per]))
-    return '\n'.join(out) + '\n'
 
 
 HEADER = """\
@@ -292,7 +285,7 @@ FEED_DIR = """\
 
 def generate():
     p = {'e0': MEM_E0, 's0': SLOT0, 'klong': K_LONG, 'kshort': K_SHORT, 'hmin': HOLD_MIN, 'tfeed': T_NOFEED,
-         'fmin': FEED_MIN, 'fceil': FEED_CEIL, 'hfloor': HOLD_FLOOR, 'nrefill': S.N_REFILL - 1}
+         'fmin': FEED_MIN, 'fceil': FEED_CEIL, 'hfloor': HOLD_FLOOR, 'nrefill': R.N_REFILL - 1}
     fb = '\n'.join(FEED_DIR % {'idx': IDX[d], 'eidx': ENERGY_OFF[d], 'name': DIRN[d], 'uname': DIRN[d].upper()}
                    for d in range(4))
     p['feedblock'] = fb
@@ -309,21 +302,18 @@ def generate():
         out.append(STUB % {'name': n, 'off': ENERGY_OFF[d], 'row': d * (M.K_MAX + 1) * 16})
     out.append(BOXED % p)
     out.append('\n; ---- constants (legacy-SSE memory operands must be 16-byte aligned)\n\talign 16')
-    out.append('kEnemy:\tdb %s\t; 2 at UP / LEFT / RIGHT / DOWN lanes (window idx 7..22)'
-               % G.lanes16(0xFF, l0=2, l4=2, l6=2, l10=2))
-    kref = {'l%d' % (i - S.WIN): 0 for i in S.EMPTY_IDX.values()}
-    kref.update({'l%d' % (i - S.WIN): 2 for i in S.ENEMY_IDX})
-    out.append('kRefill:\tdb %s\t; window idx 6..21: 0 at neighbours, 2 at 6/8/10/14/16/18' % G.lanes16(0xFF, **kref))
-    out.append('kNearLo:\tdb %s\t; idx 0..15: 2 at 6 and 8' % G.lanes16(0xFF, l6=2, l8=2))
-    out.append('kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18' % G.lanes16(0xFF, l7=2, l9=2))
+    out.append('kEnemy:\tdb %s\t; 2 at UP / LEFT / RIGHT / DOWN lanes (window idx 7..22)' % A.K_ENEMY)
+    out.append('kRefill:\tdb %s\t; window idx 6..21: 0 at neighbours, 2 at 6/8/10/14/16/18' % R.K_REFILL)
+    out.append('kNearLo:\tdb %s\t; idx 0..15: 2 at 6 and 8' % A.lanes16(0xFF, l6=2, l8=2))
+    out.append('kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18' % A.lanes16(0xFF, l7=2, l9=2))
     out.append('kFriendOrtho:\tdb %s\t; window idx 7..22: 1 (CELL_FRIEND) at UP / LEFT / RIGHT / DOWN lanes'
-               % G.lanes16(0xFF, l0=1, l4=1, l6=1, l10=1))
+               % A.lanes16(0xFF, l0=1, l4=1, l6=1, l10=1))
     ring_lo = {sq for d in DIRN for sq in HOLD_RING[d] if sq <= 15}
     ring_hi = {sq for d in DIRN for sq in HOLD_RING[d] if sq >= 16}
     out.append('kHoldRingLo:\tdb %s\t; idx 0..15: 2 at %s (REQ-001 ring-enemy gate)'
-               % (G.lanes16(0xFF, **{'l%d' % sq: 2 for sq in ring_lo}), ', '.join('%d' % sq for sq in sorted(ring_lo))))
+               % (A.lanes16(0xFF, **{'l%d' % sq: 2 for sq in ring_lo}), ', '.join('%d' % sq for sq in sorted(ring_lo))))
     out.append('kHoldRingHi:\tdb %s\t; idx 9..24: 2 at %s'
-               % (G.lanes16(0xFF, **{'l%d' % (sq - 9): 2 for sq in ring_hi}), ', '.join('%d' % sq for sq in sorted(ring_hi))))
+               % (A.lanes16(0xFF, **{'l%d' % (sq - 9): 2 for sq in ring_hi}), ', '.join('%d' % sq for sq in sorted(ring_hi))))
     out.append('dir_idx:\tdb %s\t; view index of the neighbour UP, RIGHT, DOWN, LEFT' % ', '.join('%d' % i for i in IDX))
     out.append('arm_tbl:\t\t\t; jump target per direction (rax = ACT_EAT + d)')
     out.append('\tdq arm_up, arm_right, arm_down, arm_left')
@@ -334,22 +324,22 @@ def generate():
     out.append('pat1_tbl:\t\t\t; 16-byte rows (d, k): slots e0 - 4 .. e0 + 11')
     for d in range(4):
         for k in range(M.K_MAX + 1):
-            out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in M.pattern_row(d, k)), d, k))
+            out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in AR.pattern_row(d, k)), d, k))
     out.append('')
-    out.append('; ---- bite_tbl: %d bytes, index = adjacent-enemy mask; 0 = no enemy' % G.N_MASKS)
+    out.append('; ---- bite_tbl: %d bytes, index = adjacent-enemy mask; 0 = no enemy' % A.N_MASKS)
     out.append('bite_tbl:')
-    out += G.emit_runs({m: '0x%02x' % a for m, a in C.bite_table().items()}, '0x00', 'db')
+    out += A.emit_runs({m: '0x%02x' % a for m, a in A.bite_table().items()}, '0x00', 'db')
     out.append('bite_tbl_end:')
     out.append('')
     act, thr = S.refill_tables()
-    out.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed' % S.N_REFILL)
+    out.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed' % R.N_REFILL)
     out.append('act_tbl:')
-    out += S.emit_table(act, S.N_REFILL, 0)
+    out += A.emit_table(act, R.N_REFILL, 0)
     out.append('act_tbl_end:')
     out.append('')
-    out.append('; ---- thr_tbl: %d bytes, index = gate-1 mask; energy needed (255 = boxed)' % S.N_REFILL)
+    out.append('; ---- thr_tbl: %d bytes, index = gate-1 mask; energy needed (255 = boxed)' % R.N_REFILL)
     out.append('thr_tbl:')
-    out += S.emit_table(thr, S.N_REFILL, 255)
+    out += A.emit_table(thr, R.N_REFILL, 255)
     out.append('thr_tbl_end:')
     return '\n'.join(out) + '\n'
 

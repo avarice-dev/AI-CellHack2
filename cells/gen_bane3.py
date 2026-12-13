@@ -19,8 +19,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
-import gen_covetous as C  # noqa: E402
+import lib_asm as A  # noqa: E402
 import gen_bane2 as B2  # noqa: E402
 
 MEM_LOCKACT, MEM_LOCK = 2, 3        # stored bite: [2] the action, [3] the square's view offset - LOCK_BASE
@@ -35,7 +34,7 @@ SETLOCK3 = ("setlock:\n"
 
 def lock2_table():
     """{mask: eat action | stored-bite square << 8} for every mask with an adjacent enemy; every other word is 0."""
-    return {m: a | B2.LOCK_OFF[a & 3] << 8 for m, a in C.bite_table().items()}
+    return {m: a | B2.LOCK_OFF[a & 3] << 8 for m, a in A.bite_table().items()}
 
 
 def _sub(src, old, new):
@@ -64,8 +63,8 @@ def generate():
                 % ', '.join('%d' % i for i in B2.LOCK_OFF), '')
     assert 'lock_off' not in body and 'bite_tbl + rcx' not in body
     tbl = ['', '; ---- lock2_tbl: %d words, index = adjacent-enemy mask; eat action | stored-bite square << 8, '
-               '0 = no enemy' % G.N_MASKS, 'lock2_tbl:']
-    tbl += G.emit_runs({m: '0x%04x' % w for m, w in lock2_table().items()}, '0x0000', 'dw')
+               '0 = no enemy' % A.N_MASKS, 'lock2_tbl:']
+    tbl += A.emit_runs({m: '0x%04x' % w for m, w in lock2_table().items()}, '0x0000', 'dw')
     tbl += ['lock2_tbl_end:', '']
     body = _sub(body, 'bite_tbl_end:\n', 'bite_tbl_end:\n' + '\n'.join(tbl))
     return head + body

@@ -20,6 +20,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_refill_cell as RC  # noqa: E402
 import gen_sprint as G  # noqa: E402
 import gen_scourge as S  # noqa: E402
 
@@ -82,9 +83,10 @@ CHECK_FROM = '\tmovdqu\t\txmm1, [rdi + VIEW_CELLS]\t'
 CHECK_TO = 'rest:\n'
 
 
-def code(scourge_code, free_until):
-    """Scourge's code with the bet: the early tick check before the 5x5 check, or no 5x5 check at all."""
-    src = scourge_code
+def code(body, free_until):
+    """The refill cells' body (Scourge's code) with the bet: the early tick check before the 5x5 check, or no 5x5
+    check at all."""
+    src = body
     assert src.count(CHECK_FROM) == 1 and src.count(CHECK_TO) == 1
     if free_until < G.LATE_TICK:
         return src.replace(CHECK_FROM, EARLY % (free_until, free_until) + CHECK_FROM)
@@ -105,11 +107,15 @@ def params(free_until=FREE_UNTIL, refill_min=S.REFILL_MIN, threat_min=S.THREAT_M
     return p
 
 
+def body(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN, feed_d=S.FEED_D, feed_margin=S.FEED_MARGIN,
+         feed_min=S.FEED_MIN, feed_tmax=S.FEED_TMAX):
+    """The refill cells' body with Complacency's numbers (before the bet)."""
+    return RC.body(G.SPLIT_MIN, threat_min, G.LATE_TICK, refill_min, feed_d, feed_margin, feed_min, feed_tmax)
+
+
 def generate(free_until=FREE_UNTIL, **kw):
-    """Scourge's generated source with Complacency's header and the bet in the code (tables unchanged)."""
-    src = S.generate(**kw)
-    k = src.index('\nstart:\n')
-    return HEADER % params(free_until, **kw) + code(src[k:], free_until)
+    """The refill cells' body with Complacency's header and the bet in the code (tables unchanged)."""
+    return HEADER % params(free_until, **kw) + code(body(**kw), free_until)
 
 
 if __name__ == '__main__':

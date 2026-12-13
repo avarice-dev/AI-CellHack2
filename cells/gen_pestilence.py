@@ -13,6 +13,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_asm as A  # noqa: E402
+import lib_refill as R  # noqa: E402
 import gen_scourge as S  # noqa: E402
 import gen_schism as H  # noqa: E402
 
@@ -50,8 +52,8 @@ def generate():
     k = src.index('rest:\n')
     src = src[:k] + MOVE + src[k:]
     lines = ['', '; ---- mv_tbl: %d bytes, index = gate-1 mask; energy needed to move (non-refill entries 255)'
-             % S.N_REFILL, 'mv_tbl:']
-    lines += S.emit_table(move_table(), S.N_REFILL, 255)
+             % R.N_REFILL, 'mv_tbl:']
+    lines += A.emit_table(move_table(), R.N_REFILL, 255)
     lines.append('mv_tbl_end:')
     return src.rstrip('\n') + '\n' + '\n'.join(lines) + '\n'
 

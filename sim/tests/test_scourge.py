@@ -1,4 +1,4 @@
-"""Tests of sim/cells_ref.scourge (Scourge reference policy) and of cells/gen_scourge.py's tables.
+"""Tests of sim/cells_ref.scourge (Scourge reference policy) and of its gate-1 tables (cells/lib_refill.py).
 
 ScourgePathTest: unit test of cells_ref.scourge; the view is faked.  Expected (action, insn, alt) values
 were traced by hand from cells/gen_scourge.py's asm (every executed instruction incl. taken jumps and
@@ -23,9 +23,9 @@ IDX = {UP: 7, RIGHT: 13, DOWN: 17, LEFT: 11}
 REST = E.ACT_REST
 
 
-def load_gen():
-    path = os.path.join(os.path.dirname(SIM_DIR), 'cells', 'gen_scourge.py')
-    spec = importlib.util.spec_from_file_location('gen_scourge', path)
+def load_gen(name='gen_scourge'):
+    path = os.path.join(os.path.dirname(SIM_DIR), 'cells', name + '.py')
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -160,7 +160,7 @@ class ScourgePathTest(unittest.TestCase):
 
 class ScourgeTableTest(unittest.TestCase):
     def test_tables_match_reference(self):
-        g = load_gen()
+        g, r = load_gen(), load_gen('lib_refill')
         act, thr = g.refill_tables()
         enemy_sq = (6, 8, 10, 14, 16, 18)
         seen = 0
@@ -169,7 +169,7 @@ class ScourgeTableTest(unittest.TestCase):
                 far = [sq for k, sq in enumerate(enemy_sq) if bits >> k & 1]
                 kw = dict(zip(('up', 'right', 'down', 'left'), adj))
                 v = FakeView(0, far=far, **kw)
-                m = g.refill_mask(v.cells)
+                m = r.refill_mask(v.cells)
                 for e in (4, 11, 12, 15, 16, 50):
                     v.energy = e
                     a, n, _ = cells_ref.scourge(v, None)
@@ -179,7 +179,7 @@ class ScourgeTableTest(unittest.TestCase):
                         self.assertGreater(thr.get(m, 255), e, (adj, far, e))
                 seen += 1
         self.assertEqual(seen, 1024)
-        self.assertEqual(max(act), g.N_REFILL - 1)
+        self.assertEqual(max(act), r.N_REFILL - 1)
 
     def test_source_rules(self):
         src = load_gen().generate()

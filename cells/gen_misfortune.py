@@ -31,11 +31,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
+import lib_asm as A  # noqa: E402
+import lib_armed as AR  # noqa: E402
 import gen_bane2 as B2  # noqa: E402
 
 MEM_E0, SLOT0 = 8, 13
-LOW, HIGH = 4, 10           # armed slots lie in e0 - 4 .. e0 + 10
+LOW, HIGH = AR.ARM_LOW, 10  # armed slots lie in e0 - 4 .. e0 + 10
 K_MAX = 5                   # k = min(5, (te + 1) // 2 - 1): 2k <= HIGH
 HOLD_MIN, LIFT_MIN, FEED_MIN = 48, 47, 6
 PULL_N = 80                 # a cap-rule action takes exactly this many instructions
@@ -48,21 +49,16 @@ RING = {0: (2, 6, 8), 1: (8, 14, 18), 2: (16, 18, 22), 3: (6, 10, 16)}    # edge
 LANE_LO = (6, 8, 10, 14)    # squares read from window idx 0..15 (lane = idx)
 LANE_HI = (16, 18, 22)      # squares read from window idx 9..24 (lane = idx - 9)
 LANE = {6: 6, 8: 8, 10: 10, 14: 14, 16: 7, 18: 9, 22: 13, 2: 15}       # square -> lane of the merged mask
-ENERGY_OFF = tuple(64 + i for i in B2.DIR_IDX)   # VIEW_ENERGIES = 64: view offset of the neighbour's energy
+ENERGY_OFF = tuple(64 + i for i in A.NEIGHBOUR_IDX)   # VIEW_ENERGIES = 64: view offset of the neighbour's energy
 
 
 def k_of(te):
     """Bites still needed after this one for an unfed target of energy te (the asm masks te with 63), at most 5."""
-    return max(0, min(K_MAX, ((te & 63) + 1) // 2 - 1))
+    return AR.k_of(te, K_MAX)
 
 
 def row_index(te, d):
     return d * (K_MAX + 1) + k_of(te)
-
-
-def pattern_row(d, k):
-    """16 bytes for slots e0 - 4 .. e0 + 11: EAT + d on the even offsets up to 2k (k = 0: nothing)."""
-    return bytes((G.ACT_EAT + d) if k > 0 and (j - LOW) % 2 == 0 and j - LOW <= 2 * k else 0 for j in range(16))
 
 
 def ring_bits(mask10):
@@ -95,7 +91,7 @@ def cap_action(idx):
     hold, lift = idx & 15, idx >> 4
     for d in range(4):
         if hold >> d & 1:
-            return G.ACT_EAT + d
+            return A.ACT_EAT + d
     for d in range(4):
         if lift >> d & 1:
             return 0x40 + d                       # ACT_FEED
@@ -133,7 +129,7 @@ def tables():
     out.append('pat1_tbl:\t\t\t; 16-byte rows (d, k): slots e0 - 4 .. e0 + 11')
     for d in range(4):
         for k in range(K_MAX + 1):
-            out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in pattern_row(d, k)), d, k))
+            out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in AR.pattern_row(d, k)), d, k))
     out.append(_dw('c2e_tbl', [0x8000 if c == 2 else 0 for c in range(256)], 'square 2 holds an enemy: lane 15'))
     out.append(_dw('c2z_tbl', [0x8000 if c == 0 else 0 for c in range(256)], 'square 2 is empty: lane 15'))
     out.append(_db('ring_e', [ring_e(m) for m in range(1024)], 'enemy lanes 6..15 -> Er | ~Er << 4'))

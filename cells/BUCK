@@ -23,73 +23,86 @@ load("//tools/coverage:defs.bzl", "python_test")
 # The Python, one library per module (py_<module>), each depending on the modules it imports, so a generator edit
 # reaches only the cells whose generator or check loads it.
 #
-#   py_gen_<x>       a generator; GEN_DEPS lists the generators it imports (generators import no sim module).
+#   py_lib_<x>       a shared module (LIB_DEPS): the toolkit lib_asm (encodings, view geometry, the shared bite and
+#                    split tables, emitters) and the larger shared parts (lib_refill: gate 1; lib_refill_cell: the
+#                    refill cells' body; lib_armed: armed-bite rows; lib_walker: the two-tier walker).
+#   py_gen_<x>       a generator; GEN_DEPS lists the modules it imports: lib_* modules, and other generators only along
+#                    a family line (a cell that is its parent plus a change).  Generators import no sim module.
 #   py_check_cells   the checker core: check_cells.py and vex_emu.py, with cellhack.inc, cells_ref, misfortune_dump
-#                    and Unicorn.  check_cells.py imports generators only inside its per-cell checks: CHECK_DEPS.
+#                    and Unicorn.  check_cells.py imports cells modules only inside its per-cell checks: CHECK_DEPS.
 #   py_test_dogma    test_dogma.py (Dogma's check, which check_cells.py calls); it imports check_cells.
 #   gen_asm_<gen>    gen_asm.py with one generator: what gen_<cell> runs.
 #   check_cells_<c>  check_cells.py with what cell c's emit and check import (CHECK_DEPS[c]).
 #
-# A missing entry shows up as an ImportError in that cell's sync_ or check_ test: add the module to GEN_DEPS or
-# CHECK_DEPS.  A new cells/*.py goes in GEN_DEPS or OTHER_PY; loading this file fails while one is missing.
+# A missing entry shows up as an ImportError in that cell's sync_ or check_ test: add the module to GEN_DEPS, LIB_DEPS
+# or CHECK_DEPS.  A new cells/*.py goes in GEN_DEPS, LIB_DEPS or OTHER_PY; loading this file fails while one is missing.
 
-# generator module -> the generator modules it imports
+# shared module -> the shared modules it imports
+LIB_DEPS = {
+    "lib_armed": ["lib_asm"],
+    "lib_asm": [],
+    "lib_refill": ["lib_asm"],
+    "lib_refill_cell": ["lib_asm", "lib_refill"],
+    "lib_walker": [],
+}
+
+# generator module -> the modules it imports
 GEN_DEPS = {
-    "gen_bane": ["gen_schism", "gen_scourge", "gen_sprint"],
-    "gen_bane2": ["gen_bane", "gen_schism", "gen_scourge", "gen_sprint"],
-    "gen_bane3": ["gen_bane2", "gen_covetous", "gen_sprint"],
-    "gen_complacency": ["gen_scourge", "gen_sprint"],
-    "gen_conceit": ["gen_covetous", "gen_sprint"],
-    "gen_contagion": ["gen_covetous", "gen_scourge", "gen_sprint"],
-    "gen_conviction": ["gen_bane2", "gen_scourge", "gen_sprint"],
-    "gen_covetous": ["gen_sprint"],
-    "gen_depravity": ["gen_bane2", "gen_misfortune", "gen_misfortune2", "gen_sprint"],
-    "gen_doctrine": ["gen_bane2", "gen_covetous", "gen_misfortune", "gen_scourge", "gen_sprint"],
-    "gen_dogma": ["gen_bane2", "gen_covetous", "gen_scourge", "gen_sprint"],
-    "gen_dysphoria": ["gen_bane2", "gen_covetous", "gen_dogma", "gen_misfortune", "gen_scourge", "gen_sprint"],
-    "gen_endemic": ["gen_covetous", "gen_scourge", "gen_sprint", "gen_woe"],
+    "gen_bane": ["gen_schism", "gen_scourge", "gen_sprint", "lib_refill_cell"],
+    "gen_bane2": ["gen_bane", "gen_scourge", "gen_sprint", "lib_asm"],
+    "gen_bane3": ["gen_bane2", "lib_asm"],
+    "gen_complacency": ["gen_scourge", "gen_sprint", "lib_refill_cell"],
+    "gen_conceit": ["gen_covetous", "gen_sprint", "lib_asm"],
+    "gen_contagion": ["gen_scourge", "gen_sprint", "lib_asm", "lib_refill"],
+    "gen_conviction": ["gen_bane2", "lib_asm"],
+    "gen_covetous": ["gen_sprint", "lib_asm"],
+    "gen_depravity": ["gen_bane2", "gen_misfortune", "gen_misfortune2", "lib_asm"],
+    "gen_doctrine": ["gen_misfortune", "gen_scourge", "lib_armed", "lib_asm", "lib_refill"],
+    "gen_dogma": ["gen_scourge", "lib_asm", "lib_refill", "lib_walker"],
+    "gen_dysphoria": ["lib_armed", "lib_asm", "lib_refill", "lib_walker"],
+    "gen_endemic": ["gen_scourge", "gen_sprint", "gen_woe", "lib_asm", "lib_refill"],
     "gen_famine": ["gen_misfortune", "gen_misfortune2"],
-    "gen_misfortune": ["gen_bane2", "gen_sprint"],
+    "gen_misfortune": ["gen_bane2", "lib_armed", "lib_asm"],
     "gen_misfortune2": ["gen_bane2", "gen_misfortune", "gen_sprint"],
-    "gen_penalty": ["gen_conviction", "gen_sprint"],
-    "gen_pestilence": ["gen_schism", "gen_scourge"],
-    "gen_schism": ["gen_complacency", "gen_scourge", "gen_sprint"],
-    "gen_scourge": ["gen_covetous", "gen_sprint"],
-    "gen_sprint": [],
-    "gen_woe": ["gen_covetous", "gen_scourge", "gen_sprint"],
+    "gen_penalty": ["gen_conviction", "lib_asm"],
+    "gen_pestilence": ["gen_schism", "gen_scourge", "lib_asm", "lib_refill"],
+    "gen_schism": ["gen_complacency", "gen_scourge", "gen_sprint", "lib_refill_cell"],
+    "gen_scourge": ["gen_covetous", "gen_sprint", "lib_refill", "lib_refill_cell"],
+    "gen_sprint": ["lib_asm"],
+    "gen_woe": ["gen_scourge", "gen_sprint", "lib_asm", "lib_refill"],
 }
 
 # cell -> the modules its emit and check import besides the core (check_cells.py: main()'s branch for the cell and
 # the check_* it calls; units() for emit).  Cells not listed (sprint, covetous, conceit, calib/) need only the core.
 CHECK_DEPS = {
-    "scourge": ["gen_scourge"],
-    "woe": ["gen_scourge", "gen_woe"],                  # check_scourge(vex=True)
-    "contagion": ["gen_scourge"],                       # check_contagion -> check_scourge
-    "endemic": ["gen_scourge", "gen_woe"],
-    "complacency": ["gen_complacency", "gen_scourge"],
-    "schism": ["gen_schism", "gen_scourge"],
-    "bane": ["gen_bane", "gen_scourge"],
-    "bane2": ["gen_bane2", "gen_scourge"],
-    "bane3": ["gen_bane3", "gen_scourge", "gen_sprint"],
-    "conviction": ["gen_conviction", "gen_scourge"],
-    "penalty": ["gen_penalty", "gen_scourge"],
-    "pestilence": ["gen_pestilence", "gen_scourge"],
-    "misfortune": ["gen_misfortune", "gen_misfortune2"],
-    "misfortune2": ["gen_misfortune", "gen_misfortune2"],
-    "misfortune2_armtbl": ["gen_misfortune", "gen_misfortune2"],
+    "scourge": ["gen_scourge", "lib_refill"],
+    "woe": ["gen_scourge", "gen_woe", "lib_refill"],                 # check_scourge(vex=True)
+    "contagion": ["gen_scourge", "lib_refill"],                      # check_contagion -> check_scourge
+    "endemic": ["gen_scourge", "gen_woe", "lib_refill"],
+    "complacency": ["gen_complacency", "gen_scourge", "lib_refill"],
+    "schism": ["gen_schism", "gen_scourge", "lib_refill"],
+    "bane": ["gen_bane", "gen_scourge", "lib_refill"],
+    "bane2": ["gen_bane2", "gen_scourge", "lib_refill"],
+    "bane3": ["gen_bane3", "gen_scourge", "lib_asm", "lib_refill"],
+    "conviction": ["gen_conviction", "gen_scourge", "lib_refill"],
+    "penalty": ["gen_penalty", "gen_scourge", "lib_refill"],
+    "pestilence": ["gen_pestilence", "gen_scourge", "lib_refill"],
+    "misfortune": ["gen_misfortune", "gen_misfortune2", "lib_armed"],
+    "misfortune2": ["gen_misfortune", "gen_misfortune2", "lib_armed"],
+    "misfortune2_armtbl": ["gen_misfortune", "gen_misfortune2", "lib_armed"],
     "depravity": ["gen_depravity", "gen_misfortune", "gen_misfortune2"],
     "famine": ["gen_famine", "gen_misfortune", "gen_misfortune2"],
-    "doctrine": ["gen_covetous", "gen_doctrine", "gen_misfortune", "gen_scourge"],
-    "dysphoria": ["gen_covetous", "gen_dogma", "gen_dysphoria", "gen_misfortune", "gen_scourge"],
+    "doctrine": ["gen_doctrine", "gen_misfortune", "gen_scourge", "lib_armed", "lib_asm"],
+    "dysphoria": ["gen_dysphoria", "lib_armed", "lib_asm", "lib_refill", "lib_walker"],
     "dogma": ["test_dogma"],                            # units() and the check call test_dogma
 }
 
 # The other cells/*.py: the checker core, gen_asm, and the test files (test_dogma is also a library above).
 OTHER_PY = ["check_cells", "vex_emu", "gen_asm", "test_dogma", "test_gen_dysphoria", "test_check_dysphoria"]
 
-_UNLISTED = [f for f in glob(["*.py"]) if f[:-len(".py")] not in list(GEN_DEPS) + OTHER_PY]
+_UNLISTED = [f for f in glob(["*.py"]) if f[:-len(".py")] not in list(GEN_DEPS) + list(LIB_DEPS) + OTHER_PY]
 
-_UNLISTED and fail("cells/BUCK: add to GEN_DEPS or OTHER_PY: " + ", ".join(_UNLISTED))
+_UNLISTED and fail("cells/BUCK: add to GEN_DEPS, LIB_DEPS or OTHER_PY: " + ", ".join(_UNLISTED))
 
 [
     python_library(
@@ -98,7 +111,7 @@ _UNLISTED and fail("cells/BUCK: add to GEN_DEPS or OTHER_PY: " + ", ".join(_UNLI
         deps = [":py_" + d for d in deps],
         visibility = ["PUBLIC"],
     )
-    for gen, deps in GEN_DEPS.items()
+    for gen, deps in list(GEN_DEPS.items()) + list(LIB_DEPS.items())
 ]
 
 python_library(
@@ -116,7 +129,7 @@ python_library(
 python_library(
     name = "py_test_dogma",
     srcs = ["test_dogma.py"],
-    deps = [":py_check_cells", ":py_gen_covetous", ":py_gen_dogma", ":py_gen_scourge"],
+    deps = [":py_check_cells", ":py_gen_dogma", ":py_gen_scourge", ":py_lib_asm", ":py_lib_refill", ":py_lib_walker"],
 )
 
 python_library(
@@ -127,7 +140,7 @@ python_library(
 # Every module, for the type check (//tools/typecheck), which must see all of cells/*.py.
 python_library(
     name = "cells",
-    deps = [":py_" + m for m in list(GEN_DEPS) + ["check_cells", "test_dogma", "gen_asm"]],
+    deps = [":py_" + m for m in list(GEN_DEPS) + list(LIB_DEPS) + ["check_cells", "test_dogma", "gen_asm"]],
     visibility = ["//tools/typecheck/..."],
 )
 

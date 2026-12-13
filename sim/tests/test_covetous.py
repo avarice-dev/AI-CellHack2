@@ -1,4 +1,4 @@
-"""Tests of sim/cells_ref.covetous (Covetous reference policy) and of cells/gen_covetous.py's tables.
+"""Tests of sim/cells_ref.covetous (Covetous reference policy) and of its bite table (cells/lib_asm.py).
 
 CovetousPathTest: unit test of cells_ref.covetous; the view is faked.  Expected (action, insn, alt) values
 were traced by hand from cells/gen_covetous.py's asm (every executed instruction incl. taken jumps and
@@ -22,9 +22,9 @@ UP, RIGHT, DOWN, LEFT = 0, 1, 2, 3
 IDX = {UP: 7, RIGHT: 13, DOWN: 17, LEFT: 11}
 
 
-def load_gen():
-    path = os.path.join(os.path.dirname(SIM_DIR), 'cells', 'gen_covetous.py')
-    spec = importlib.util.spec_from_file_location('gen_covetous', path)
+def load_gen(name='gen_covetous'):
+    path = os.path.join(os.path.dirname(SIM_DIR), 'cells', name + '.py')
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -118,8 +118,7 @@ class CovetousPathTest(unittest.TestCase):
 
 class CovetousTableTest(unittest.TestCase):
     def test_bite_table_matches_reference(self):
-        g = load_gen()
-        bite = g.bite_table()
+        bite = load_gen('lib_asm').bite_table()
         lane = {UP: 0, LEFT: 4, RIGHT: 6, DOWN: 10}
         for types in itertools.product((EM, FR, EN, WA), repeat=4):
             emask = sum(1 << lane[d] for d in range(4) if types[d] == EN)

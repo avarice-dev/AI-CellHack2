@@ -1,4 +1,4 @@
-"""Tests of sim/cells_ref.py (Sprint reference policy) and of cells/gen_sprint.py's tables.
+"""Tests of sim/cells_ref.py (Sprint reference policy) and of the bite and split tables (cells/lib_asm.py).
 
 SprintPathTest: unit test of cells_ref.sprint; the view is faked.  Expected (action, insn, alt) values
 were traced by hand from cells/sprint.asm (every executed instruction incl. taken jumps and ret; alt
@@ -20,9 +20,9 @@ EM, FR, EN, WA = E.CELL_EMPTY, E.CELL_FRIEND, E.CELL_ENEMY, E.CELL_WALL
 UP, RIGHT, DOWN, LEFT = 0, 1, 2, 3
 
 
-def load_gen():
-    path = os.path.join(os.path.dirname(SIM_DIR), 'cells', 'gen_sprint.py')
-    spec = importlib.util.spec_from_file_location('gen_sprint', path)
+def load_gen(name='gen_sprint'):
+    path = os.path.join(os.path.dirname(SIM_DIR), 'cells', name + '.py')
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -89,8 +89,8 @@ class SprintPathTest(unittest.TestCase):
 
 class SprintTableTest(unittest.TestCase):
     def test_tables_match_reference_for_all_adjacent_combinations(self):
-        g = load_gen()
-        fight, split = g.fight_table(), g.split_table()
+        t = load_gen('lib_asm')
+        fight, split = t.fight_table(), t.split_table()
         lane = {UP: 0, LEFT: 4, RIGHT: 6, DOWN: 10}
         for types in itertools.product((EM, FR, EN, WA), repeat=4):
             v = FakeView(50, **dict(zip(('up', 'right', 'down', 'left'), types)))
@@ -103,12 +103,12 @@ class SprintTableTest(unittest.TestCase):
                 self.assertEqual(act, split[mmask], types)
 
     def test_table_sizes_and_reachable_masks(self):
-        g = load_gen()
-        self.assertEqual(g.N_MASKS, 1106)
-        self.assertEqual(max(g.fight_table()), 0x451)
-        self.assertEqual(len(g.fight_table()), 15)
-        self.assertEqual(len(g.split_table()), 16)
-        src = g.generate()
+        t = load_gen('lib_asm')
+        self.assertEqual(t.N_MASKS, 1106)
+        self.assertEqual(max(t.fight_table()), 0x451)
+        self.assertEqual(len(t.fight_table()), 15)
+        self.assertEqual(len(t.split_table()), 16)
+        src = load_gen().generate()
         for bad in ('org ', 'bits ', 'section', '%include'):
             self.assertNotIn('\n' + bad, src.lower())
             self.assertNotIn('\t' + bad, src.lower())

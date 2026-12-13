@@ -14,25 +14,18 @@ Covetous = Sprint (cells/gen_sprint.py) with two changes:
      The poorest neighbour stands in for "nearer the enemy": front cells are the ones drained by bites.
 
 Same mask layout as Sprint: pmovmskb of the 16-byte window at view index 7; lanes 0 UP, 4 LEFT, 6 RIGHT,
-10 DOWN; masks 0..0x451.  fight_table()/split_table() are Sprint's (same bite and split choices).
-bite_table() is imported by sim/tests/test_cells_ref.py and checked against sim/cells_ref.py.
+10 DOWN; masks 0..0x451.  The bite and split tables are the shared ones (cells/lib_asm.py), as Sprint's.
 """
 
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_asm as A  # noqa: E402
 import gen_sprint as G  # noqa: E402
 
 FEED_MIN = 47
 FEED_TMAX = 46
-ACT_FEED = 0x40
-FEED_ORDER = ((G.DIR_UP, 7), (G.DIR_RIGHT, 13), (G.DIR_DOWN, 17), (G.DIR_LEFT, 11))  # ties: first wins
-
-
-def bite_table():
-    """{mask: eat action byte} for every reachable non-zero mask; every other byte of the table is 0."""
-    return {m: G.ACT_EAT + d for m, d in G.fight_table().items()}
 
 
 HEADER = """\
@@ -127,33 +120,17 @@ kTwoHi:	db %(ktwohi)s	; idx 9..24, self (lane 3) excluded
 bite_tbl:
 """
 
-FEED_DIR = """\
-	cmp		byte [rdi + VIEW_CELLS + %(idx)d], CELL_FRIEND	; %(name)s
-	jne		.n_%(name)s
-	movzx		ecx, byte [rdi + VIEW_ENERGIES + %(idx)d]
-	cmp		ecx, r8d
-	jae		.n_%(name)s
-	mov		r8d, ecx
-	mov		al, ACT_FEED + DIR_%(uname)s
-.n_%(name)s:"""
-
-
 def generate(feed_min=FEED_MIN, feed_tmax=FEED_TMAX):
-    fb = '\n'.join(FEED_DIR % {'idx': i, 'name': G.DIR_NAMES[d], 'uname': G.DIR_NAMES[d].upper()}
-                   for d, i in FEED_ORDER)
-    p = {'smin': G.SPLIT_MIN, 'tmin': G.THREAT_MIN, 'late': G.LATE_TICK, 'n': G.N_MASKS,
-         'fmin': feed_min, 'tmax': feed_tmax, 'feedblock': fb,
-         'kenemy': G.lanes16(0xFF, l0=2, l4=2, l6=2, l10=2),
-         'kempty': G.lanes16(0xFF, l0=0, l4=0, l6=0, l10=0),
-         'ktwolo': G.lanes16(2, l12=0xFF),
-         'ktwohi': G.lanes16(2, l3=0xFF)}
+    p = {'smin': G.SPLIT_MIN, 'tmin': G.THREAT_MIN, 'late': G.LATE_TICK, 'n': A.N_MASKS,
+         'fmin': feed_min, 'tmax': feed_tmax, 'feedblock': A.feed_block(),
+         'kenemy': A.K_ENEMY, 'kempty': A.K_EMPTY, 'ktwolo': A.K_TWO_LO, 'ktwohi': A.K_TWO_HI}
     lines = [HEADER % p + CODE % p]
-    lines += G.emit_runs({m: '0x%02x' % a for m, a in bite_table().items()}, '0x00', 'db')
+    lines += A.emit_runs({m: '0x%02x' % a for m, a in A.bite_table().items()}, '0x00', 'db')
     lines.append('bite_tbl_end:')
     lines.append('')
-    lines.append('; ---- split_tbl: %d bytes, index = empty-adjacent mask (mask 0 never looked up)' % G.N_MASKS)
+    lines.append('; ---- split_tbl: %d bytes, index = empty-adjacent mask (mask 0 never looked up)' % A.N_MASKS)
     lines.append('split_tbl:')
-    lines += G.emit_runs({m: '0x%02x' % a for m, a in G.split_table().items()}, '0x%02x' % G.ACT_REST, 'db')
+    lines += A.emit_runs({m: '0x%02x' % a for m, a in A.split_table().items()}, '0x%02x' % A.ACT_REST, 'db')
     lines.append('split_tbl_end:')
     return '\n'.join(lines) + '\n'
 

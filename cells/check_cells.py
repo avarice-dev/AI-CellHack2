@@ -414,6 +414,7 @@ def diff_covetous(blob, ref='covetous'):
 
 def check_scourge(blob, syms, lst, vex=False):
     import gen_scourge
+    import lib_refill
     off = {k: v - CODE_BASE for k, v in syms.items() if v >= CODE_BASE}
     consts = [k for k in ('kEnemy', 'kRefill', 'kTwoLo', 'kTwoHi') if k in syms]   # Complacency (never hold): no kTwo*
     if 'kEnemy' not in syms or 'kRefill' not in syms:
@@ -421,7 +422,7 @@ def check_scourge(blob, syms, lst, vex=False):
     for k in consts:
         if syms[k] % 16 and not vex:
             fail('scourge %s at 0x%x is not 16-byte aligned' % (k, syms[k]))
-    n = gen_scourge.N_REFILL
+    n = lib_refill.N_REFILL
     bt, be = off['bite_tbl'], off['bite_tbl_end']
     at, ae, tt, te = off['act_tbl'], off['act_tbl_end'], off['thr_tbl'], off['thr_tbl_end']
     nbite = 1106
@@ -737,6 +738,7 @@ def check_misfortune(path, blob, syms, lst, name='misfortune'):
     """Misfortune (cap B, exact 1): generated source, aligned SSE constants, table bytes equal to gen_misfortune,
     and every memory operand indexed by esi encoded with the 0x67 address-size prefix (no rsi-indexed load/store)."""
     import gen_misfortune as M
+    import lib_armed
     G2 = None
     armtbl = name == 'misfortune2_armtbl'          # variant, not shipped: arm via jmp [arm_tbl + rax*8] to 4 stubs
     if name in ('misfortune2', 'misfortune2_armtbl'):
@@ -751,7 +753,7 @@ def check_misfortune(path, blob, syms, lst, name='misfortune'):
         o = syms[name] - CODE_BASE
         return blob[o:o + n]
     want = {'dir_tbl': bytes(M.ENERGY_OFF),
-            'pat1_tbl': b''.join(M.pattern_row(d, k) for d in range(4) for k in range(M.K_MAX + 1)),
+            'pat1_tbl': b''.join(lib_armed.pattern_row(d, k) for d in range(4) for k in range(M.K_MAX + 1)),
             'c2e_tbl': b''.join(struct.pack('<H', 0x8000 if c == 2 else 0) for c in range(256)),
             'c2z_tbl': b''.join(struct.pack('<H', 0x8000 if c == 0 else 0) for c in range(256)),
             'ring_e': bytes(M.ring_e(m) for m in range(1024)), 'ring_z': bytes(M.ring_z(m) for m in range(1024)),
@@ -760,7 +762,7 @@ def check_misfortune(path, blob, syms, lst, name='misfortune'):
         want[n] = bytes(M.en_value(d, e) for e in range(256))
     if G2 and hasattr(G2, 'row4_value'):
         want['cbase_tbl'] = bytes(G2.VIEW_CELLS + i - 5 for i in G2.B2.DIR_IDX)
-        want['cpat_tbl'] = b''.join(M.pattern_row(d, M.K_MAX) for d in range(4))
+        want['cpat_tbl'] = b''.join(lib_armed.pattern_row(d, M.K_MAX) for d in range(4))
         want['row4_tbl'] = b''.join(struct.pack('<I', G2.row4_value(i)) for i in range(1024))
     elif armtbl:
         want['k16_tbl'] = bytes(M.k_of(te) * 16 for te in range(256))
@@ -1449,7 +1451,7 @@ def check_doctrine(path, blob, syms, lst):
     """Doctrine (plans/doctrine-cell/benchmark-report.md section 5): generated source, written fresh rather than
     spliced from gen_misfortune2 (US-1: no dead Cap B tables -- none of DOCTRINE_DEAD may be defined), aligned
     SSE constants, table bytes (k16_tbl / pat1_tbl / arm_tbl reused unchanged from the arm_tbl variant; bite_tbl
-    from gen_covetous; act_tbl / thr_tbl from gen_scourge), one FF 24 C5 arm jump, a global T_NOFEED tick gate
+    from lib_asm; act_tbl / thr_tbl from gen_scourge), one FF 24 C5 arm jump, a global T_NOFEED tick gate
     ahead of any FEED, no Cap B padding (`times 25/31 xor`), 0x67 on every esi-indexed operand, no rsi-indexed
     memory operand."""
     import gen_doctrine as D
@@ -1474,11 +1476,12 @@ def check_doctrine(path, blob, syms, lst):
     def tb(name, n):
         o = syms[name] - CODE_BASE
         return blob[o:o + n]
-    import gen_covetous as C
     import gen_scourge as S
+    import lib_armed
+    import lib_asm
     act, thr = S.refill_tables()
     want = {'k16_tbl': bytes(M.k_of(te) * 16 for te in range(256)),
-            'pat1_tbl': b''.join(M.pattern_row(d, k) for d in range(4) for k in range(M.K_MAX + 1)),
+            'pat1_tbl': b''.join(lib_armed.pattern_row(d, k) for d in range(4) for k in range(M.K_MAX + 1)),
             'arm_tbl': b''.join(struct.pack('<Q', syms['arm_' + n.lower()]) for n in D.ARM_STUBS),
             'dir_idx': bytes(D.IDX), 'act_tbl_end': b'', 'thr_tbl_end': b''}
     del want['act_tbl_end'], want['thr_tbl_end']
@@ -1487,10 +1490,10 @@ def check_doctrine(path, blob, syms, lst):
             fail('doctrine %s bytes differ from the generator' % tname)
     bt = blob[syms['bite_tbl'] - CODE_BASE:syms['bite_tbl_end'] - CODE_BASE]
     want_bt = bytearray(len(bt))
-    for m, a in C.bite_table().items():
+    for m, a in lib_asm.bite_table().items():
         want_bt[m] = a
     if bytes(bt) != bytes(want_bt):
-        fail('doctrine bite_tbl bytes differ from gen_covetous.bite_table()')
+        fail('doctrine bite_tbl bytes differ from lib_asm.bite_table()')
     at = blob[syms['act_tbl'] - CODE_BASE:syms['act_tbl_end'] - CODE_BASE]
     tt = blob[syms['thr_tbl'] - CODE_BASE:syms['thr_tbl_end'] - CODE_BASE]
     want_at, want_tt = bytearray(len(at)), bytearray([255] * len(tt))
@@ -1706,10 +1709,10 @@ def check_dysphoria(path, blob, syms, lst):
     one FF 24 C5 arm jump with 4 stubs between arm: and orient:, the T_NOFEED gate inside boxed:, no VIEW_RAND
     read, byte 3 never written, 0x67 on every esi-indexed operand and no rsi-indexed memory operand."""
     import gen_dysphoria as D
-    import gen_dogma as DG
-    import gen_covetous as C
-    import gen_scourge as S
-    import gen_misfortune as M
+    import lib_armed
+    import lib_asm
+    import lib_refill
+    import lib_walker as WK
     import cells_ref
     src = open(path).read()
     if src != D.generate():
@@ -1733,21 +1736,21 @@ def check_dysphoria(path, blob, syms, lst):
         o = syms[name] - CODE_BASE
         return blob[o:o + n]
     want = {'k16_tbl': bytes(D.k_of(te) * 16 for te in range(256)),
-            'pat1_tbl': b''.join(M.pattern_row(d, k) for d in range(4) for k in range(D.K_MAX + 1)),
+            'pat1_tbl': b''.join(lib_armed.pattern_row(d, k) for d in range(4) for k in range(D.K_MAX + 1)),
             'arm_tbl': b''.join(struct.pack('<Q', syms['arm_' + n.lower()]) for n in D.ARM_STUBS),
-            'dir_idx': bytes(D.IDX), 'd2_tbl': bytes(DG.D2_TBL),
-            'open_lo': bytes(DG.open_lo(m) for m in range(256)), 'open_hi': bytes(DG.open_hi(m) for m in range(256)),
-            'dir_pick_tbl': bytes(DG.dir_pick(i) for i in range(1024))}
+            'dir_idx': bytes(D.IDX), 'd2_tbl': bytes(WK.D2_TBL),
+            'open_lo': bytes(WK.open_lo(m) for m in range(256)), 'open_hi': bytes(WK.open_hi(m) for m in range(256)),
+            'dir_pick_tbl': bytes(WK.dir_pick(i) for i in range(1024))}
     for tname, w in want.items():
         if tb(tname, len(w)) != w:
             fail('dysphoria %s bytes differ from the generator' % tname)
     bt = blob[syms['bite_tbl'] - CODE_BASE:syms['bite_tbl_end'] - CODE_BASE]
     want_bt = bytearray(len(bt))
-    for m, a in C.bite_table().items():
+    for m, a in lib_asm.bite_table().items():
         want_bt[m] = a
     if bytes(bt) != bytes(want_bt):
-        fail('dysphoria bite_tbl bytes differ from gen_covetous.bite_table()')
-    act, thr = S.refill_tables(refill_min=D.REFILL_MIN, threat_min=D.THREAT_MIN)
+        fail('dysphoria bite_tbl bytes differ from lib_asm.bite_table()')
+    act, thr = lib_refill.refill_tables(D.REFILL_MIN, D.THREAT_MIN)
     at = blob[syms['act_tbl'] - CODE_BASE:syms['act_tbl_end'] - CODE_BASE]
     tt = blob[syms['thr_tbl'] - CODE_BASE:syms['thr_tbl_end'] - CODE_BASE]
     want_at, want_tt = bytearray(len(at)), bytearray([255] * len(tt))
@@ -1756,7 +1759,7 @@ def check_dysphoria(path, blob, syms, lst):
     for m, v in thr.items():
         want_tt[m] = v
     if bytes(at) != bytes(want_at) or bytes(tt) != bytes(want_tt):
-        fail('dysphoria act_tbl / thr_tbl bytes differ from gen_scourge.refill_tables(REFILL_MIN %d)' % D.REFILL_MIN)
+        fail('dysphoria act_tbl / thr_tbl bytes differ from lib_refill.refill_tables(REFILL_MIN %d)' % D.REFILL_MIN)
     ents = struct.unpack('<4Q', tb('arm_tbl', 32))
     if len(set(ents)) != 4 or not all(syms['arm'] < e < syms['orient'] for e in ents):
         fail('dysphoria arm_tbl entries are not 4 distinct stubs between arm: and orient:')
@@ -2145,7 +2148,7 @@ def main():
                 diff_schism(blob, cells_ref.bane2)                    # Schism's boxed paths (Bane's)
         elif name == 'bane3':
             import gen_bane3
-            import gen_sprint
+            import lib_asm
             import cells_ref
             check_scourge(blob, syms, lst)
             if any(syms[k] % 16 for k in ('kZero', 'kNearLo', 'kNearHi')):
@@ -2159,7 +2162,7 @@ def main():
                 return txt[txt.index('\n', a):txt.index('\tjz\t\tboxed')]
             if gate1(p) != gate1(os.path.join(SRC, 'bane.asm')):
                 fail('bane3: gate-1 source differs from bane.asm')
-            nw = gen_sprint.N_MASKS
+            nw = lib_asm.N_MASKS
             o = syms['lock2_tbl'] - CODE_BASE
             if syms['lock2_tbl_end'] - syms['lock2_tbl'] != 2 * nw:
                 fail('bane3 lock2_tbl is not %d words' % nw)
@@ -2213,13 +2216,14 @@ def main():
                 diff_schism(blob, cells_ref.penalty)
         elif name == 'pestilence':
             import gen_pestilence
+            import lib_refill
             import cells_ref
             check_scourge(blob, syms, lst)
             if open(p).read() != gen_pestilence.generate():
                 fail('pestilence.asm differs from gen_pestilence.generate()')
             mt = blob[syms['mv_tbl'] - CODE_BASE:syms['mv_tbl_end'] - CODE_BASE]
             want = gen_pestilence.move_table()
-            if len(mt) != gen_pestilence.S.N_REFILL or any(mt[m] != want.get(m, 255) for m in range(len(mt))):
+            if len(mt) != lib_refill.N_REFILL or any(mt[m] != want.get(m, 255) for m in range(len(mt))):
                 fail('pestilence mv_tbl differs from gen_pestilence.move_table()')
             if have_uc:
                 diff_scourge(blob, name, (0, 2980), cells_ref.pestilence)

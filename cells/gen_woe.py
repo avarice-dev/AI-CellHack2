@@ -22,21 +22,26 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_asm as A  # noqa: E402
+import lib_refill as R  # noqa: E402
 import gen_sprint as G  # noqa: E402
-import gen_covetous as C  # noqa: E402
 import gen_scourge as S  # noqa: E402
 
-WIN = S.WIN                     # view idx 6..21, read once by the bite
-LANE = {G.DIR_UP: 7 - WIN, G.DIR_LEFT: 11 - WIN, G.DIR_RIGHT: 13 - WIN, G.DIR_DOWN: 17 - WIN}   # 1, 5, 7, 11
-N_BITE = (max(C.bite_table()) << 1) + 1                    # 0x451 << 1 = 0x8a2 -> 2211 bytes
-refill_tables = S.refill_tables
-refill_mask = S.refill_mask
-N_REFILL = S.N_REFILL
+WIN = R.WIN                     # view idx 6..21, read once by the bite
+LANE = {A.DIR_UP: 7 - WIN, A.DIR_LEFT: 11 - WIN, A.DIR_RIGHT: 13 - WIN, A.DIR_DOWN: 17 - WIN}   # 1, 5, 7, 11
+N_BITE = (max(A.bite_table()) << 1) + 1                    # 0x451 << 1 = 0x8a2 -> 2211 bytes
+refill_mask = R.refill_mask
+N_REFILL = R.N_REFILL
+
+
+def refill_tables(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN):
+    """Gate 1's tables, Scourge's by default (Woe makes Scourge's decisions)."""
+    return R.refill_tables(refill_min, threat_min)
 
 
 def bite_table():
     """{mask: eat action} for the window-6 bite mask: Covetous's table, every mask shifted one lane."""
-    return {m << 1: a for m, a in C.bite_table().items()}
+    return {m << 1: a for m, a in A.bite_table().items()}
 
 
 HEADER = """\
@@ -137,24 +142,18 @@ bite_tbl:
 
 def params(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN, feed_d=S.FEED_D, feed_margin=S.FEED_MARGIN,
            feed_min=S.FEED_MIN, feed_tmax=S.FEED_TMAX):
-    fb = '\n'.join(C.FEED_DIR % {'idx': i, 'name': G.DIR_NAMES[d], 'uname': G.DIR_NAMES[d].upper()}
-                   for d, i in C.FEED_ORDER)
-    kref = {'l%d' % (i - WIN): 0 for i in S.EMPTY_IDX.values()}
-    kref.update({'l%d' % (i - WIN): 2 for i in S.ENEMY_IDX})
     return {'smin': G.SPLIT_MIN, 'tmin': threat_min, 'late': G.LATE_TICK, 'nb': N_BITE,
             'rmin': refill_min, 'r': refill_min // 2, 'fd': feed_d, 'fm': feed_margin,
-            'fmin': feed_min, 'tmax': feed_tmax, 'feedblock': fb, 'win': WIN, 'winend': WIN + 15,
+            'fmin': feed_min, 'tmax': feed_tmax, 'feedblock': A.feed_block(), 'win': WIN, 'winend': WIN + 15,
             'nmax': N_REFILL - 1,
-            'kenemy': G.lanes16(0xFF, **{'l%d' % l: 2 for l in LANE.values()}),
-            'krefill': G.lanes16(0xFF, **kref),
-            'ktwolo': G.lanes16(2, l12=0xFF),
-            'ktwohi': G.lanes16(2, l3=0xFF)}
+            'kenemy': A.lanes16(0xFF, **{'l%d' % l: 2 for l in LANE.values()}),
+            'krefill': R.K_REFILL, 'ktwolo': A.K_TWO_LO, 'ktwohi': A.K_TWO_HI}
 
 
 def tables(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN):
     """The bite / act / thr table lines (shared with gen_endemic.py)."""
     act, thr = refill_tables(refill_min, threat_min)
-    lines = G.emit_runs({m: '0x%02x' % a for m, a in bite_table().items()}, '0x00', 'db')
+    lines = A.emit_runs({m: '0x%02x' % a for m, a in bite_table().items()}, '0x00', 'db')
     last = max(bite_table())
     if last + 1 < N_BITE:
         lines.append('\ttimes %d db 0x00' % (N_BITE - last - 1))
@@ -163,12 +162,12 @@ def tables(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN):
     lines.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed (unreachable entries 0)'
                  % N_REFILL)
     lines.append('act_tbl:')
-    lines += S.emit_table(act, N_REFILL, S.ACT_NOP)
+    lines += A.emit_table(act, N_REFILL, A.ACT_NOP)
     lines.append('act_tbl_end:')
     lines.append('')
     lines.append('; ---- thr_tbl: %d bytes, index = gate-1 mask; energy needed (unreachable entries 255)' % N_REFILL)
     lines.append('thr_tbl:')
-    lines += S.emit_table(thr, N_REFILL, 255)
+    lines += A.emit_table(thr, N_REFILL, 255)
     lines.append('thr_tbl_end:')
     return lines
 

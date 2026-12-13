@@ -21,7 +21,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
+import lib_asm as A  # noqa: E402
 import gen_conviction as C  # noqa: E402
 
 KILL_MAX = 8            # predict the kill (and queue the split) up to this target energy
@@ -31,7 +31,7 @@ Q_MAX, Q_MIN = C.Q_MAX, C.Q_MIN
 def queue_plan(direction, energy):
     """The queued actions (first played first) for a target in `direction` with this energy (masked with 63)."""
     e = energy & 63
-    eat, split = G.ACT_EAT + direction, G.ACT_SPLIT + direction
+    eat, split = A.ACT_EAT + direction, A.ACT_SPLIT + direction
     if e <= 2:
         return [split]
     k = (e + 1) // 2 - 1

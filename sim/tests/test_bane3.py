@@ -86,8 +86,8 @@ class Bane3GenTest(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, CELLS_DIR)
         import gen_bane3
-        import gen_covetous
-        self.g, self.c = gen_bane3, gen_covetous
+        import lib_asm
+        self.g, self.c = gen_bane3, lib_asm
 
     def test_committed_asm_is_the_generator_output(self):
         with open(os.path.join(CELLS_DIR, 'bane3.asm'), newline='') as f:

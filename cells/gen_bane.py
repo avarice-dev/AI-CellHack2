@@ -3,17 +3,19 @@ by hand.
 
     python cells/gen_bane.py     # writes cells/bane.asm next to this file
 
-Bane is Scourge (cells/gen_scourge.py: F5 bite, refill, prey hold, capped-donor feeding) plus Schism's boxed rule
-(cells/gen_schism.py, designs.md 11.1): no enemy in the 5x5, no empty neighbour, energy >= 6: feed the first friend
-of UP, RIGHT, DOWN, LEFT that has an empty neighbour.  The one difference from Schism is that the prey hold is back
-(designs.md 11.3, 2026-11-10, docs/evidence/contact-study-2026-11-10.md): with an enemy anywhere in the 5x5 view, a cell at
-5 <= e < 16 rests instead of splitting a 2-3-energy child next to a faster biter.  No memory.
+Bane is Scourge (the refill cells' body, cells/lib_refill_cell.py: F5 bite, refill, prey hold, capped-donor feeding)
+plus Schism's boxed rule, the edge feed (lib_refill_cell.edge_feed, designs.md 11.1): no enemy in the 5x5, no empty
+neighbour, energy >= 6: feed the first friend of UP, RIGHT, DOWN, LEFT that has an empty neighbour.  The one difference
+from Schism is that the prey hold is back (designs.md 11.3, 2026-11-10, docs/evidence/contact-study-2026-11-10.md):
+with an enemy anywhere in the 5x5 view, a cell at 5 <= e < 16 rests instead of splitting a 2-3-energy child next to a
+faster biter.  No memory.
 """
 
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_refill_cell as RC  # noqa: E402
 import gen_sprint as G  # noqa: E402
 import gen_scourge as S  # noqa: E402
 import gen_schism as H  # noqa: E402
@@ -52,22 +54,12 @@ HEADER = """\
 """
 
 
-def code(body):
-    """Scourge's code with Schism's boxed path and feed stubs; kTwoLo/kTwoHi stay (the hold uses them)."""
-    assert body.count(H.BOXED_FROM) == 1 and body.count(H.CONST_MARK) == 1
-    body = body.replace(H.BOXED_FROM, H.boxed_code())
-    body = body.replace(H.CONST_MARK, H.feed_code() + H.CONST_MARK)
-    k = body.index('kRefill:')
-    k = body.index('\n', k) + 1
-    return body[:k] + 'kZero:\ttimes 16 db 0\n' + body[k:]
-
-
 def generate():
-    src = S.generate()
-    k = src.index('\nstart:\n')
+    body = RC.body(G.SPLIT_MIN, S.THREAT_MIN, G.LATE_TICK, S.REFILL_MIN, S.FEED_D, S.FEED_MARGIN, S.FEED_MIN,
+                   S.FEED_TMAX)
     p = {'smin': G.SPLIT_MIN, 'tmin': S.THREAT_MIN, 'fmin': H.FEED_MIN, 'fd': S.FEED_D, 'rmin': S.REFILL_MIN,
          'late': G.LATE_TICK}
-    return HEADER % p + code(src[k:])
+    return HEADER % p + RC.edge_feed(body, H.FEED_MIN, S.FEED_D)
 
 
 if __name__ == '__main__':

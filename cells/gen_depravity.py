@@ -18,7 +18,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
+import lib_asm as A  # noqa: E402
 import gen_bane2 as B2  # noqa: E402
 import gen_misfortune as M  # noqa: E402
 import gen_misfortune2 as G2  # noqa: E402
@@ -30,7 +30,7 @@ K_LONG, K_SHORT = 8, 2
 SIDE = {0: (0, 1, 2, 3, 4, 6, 8), 1: (4, 9, 14, 19, 24, 8, 18), 2: (20, 21, 22, 23, 24, 16, 18),
         3: (0, 5, 10, 15, 20, 6, 16)}
 BEYOND = (2, 14, 22, 10)
-IDX = B2.DIR_IDX            # (7, 13, 17, 11)
+IDX = A.NEIGHBOUR_IDX            # (7, 13, 17, 11)
 DIRN = ('up', 'right', 'down', 'left')
 
 
@@ -41,7 +41,7 @@ def side_mask(d):
 def pattern_row(d, k):
     """16 bytes for slots e0 - 4 .. e0 + 11: EAT + d on the even offsets up to 2k.  k = 0 (te <= 2): slots e0 - 4,
     e0 - 2, e0 only (stun-save), instead of Misfortune's empty row."""
-    return bytes((G.ACT_EAT + d) if (j - M.LOW) % 2 == 0 and j - M.LOW <= 2 * k else 0 for j in range(16))
+    return bytes((A.ACT_EAT + d) if (j - M.LOW) % 2 == 0 and j - M.LOW <= 2 * k else 0 for j in range(16))
 
 
 def pop_ops(d):

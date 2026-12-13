@@ -23,9 +23,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_asm as A  # noqa: E402
 import gen_sprint as G  # noqa: E402
 import gen_scourge as S  # noqa: E402
-import gen_schism as H  # noqa: E402
 import gen_bane as B  # noqa: E402
 
 K_LONG = 8              # steps of a cell's first child from a square (forward)
@@ -34,7 +34,7 @@ T_EARLY = 0             # before this tick every child gets K_LONG (0 = off)
 MEM_BEAR, MEM_STEPS, MEM_POS = 0, 1, 4
 MEM_LOCK, MEM_LOCKACT = 2, 3   # stored bite (v2.1): view offset - LOCK_BASE of the bitten square, and the action
 LOCK_BASE = 24          # view byte 24 is unused (always 0): lock 0 never matches CELL_ENEMY
-DIR_IDX = (7, 13, 17, 11)   # view index of the neighbour UP, RIGHT, DOWN, LEFT
+DIR_IDX = A.NEIGHBOUR_IDX   # view index of the neighbour UP, RIGHT, DOWN, LEFT (the dir_idx table)
 LOCK_OFF = tuple(32 + i - LOCK_BASE for i in DIR_IDX)   # VIEW_CELLS = 32
 
 BITE_FROM = ("\tor\t\tal, [abs bite_tbl + rcx]\t; rax = 0 at entry: al = eat action, ZF = no enemy\n"
@@ -178,8 +178,8 @@ def code(body, p):
     body = body.replace('slow:\t\t\t\t\t\t; 5 instructions so far', 'slow:\t\t\t\t\t\t; 10 instructions so far')
     k = body.index('kTwoHi:')
     k = body.index('\n', k) + 1
-    near = ('kNearLo:\tdb %s\t; idx 0..15: 2 at 6 and 8\n' % G.lanes16(0xFF, l6=2, l8=2)
-            + 'kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18\n' % G.lanes16(0xFF, l7=2, l9=2))
+    near = ('kNearLo:\tdb %s\t; idx 0..15: 2 at 6 and 8\n' % A.lanes16(0xFF, l6=2, l8=2)
+            + 'kNearHi:\tdb %s\t; idx 9..24: 2 at 16 and 18\n' % A.lanes16(0xFF, l7=2, l9=2))
     return body[:k] + near + 'dir_idx:\tdb %s\t; view index of the neighbour UP, RIGHT, DOWN, LEFT\n' % ', '.join(
         '%d' % i for i in DIR_IDX) + 'lock_off:\tdb %s\t; stored-bite offset for UP, RIGHT, DOWN, LEFT\n' % ', '.join(
         '%d' % i for i in LOCK_OFF) + body[k:]

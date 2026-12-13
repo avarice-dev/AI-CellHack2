@@ -1508,7 +1508,7 @@ _DYS_ORDER = (UP, RIGHT, DOWN, LEFT)
 
 
 def _dysphoria_pick(c, start):
-    """gen_dogma.dir_pick semantics: clockwise from start, first direction with +1 and +2 empty, else first +1."""
+    """lib_walker.dir_pick semantics: clockwise from start, first direction with +1 and +2 empty, else first +1."""
     ortho = [c[VIEW_DIR[d]] == CELL_EMPTY for d in range(4)]
     for k in range(4):
         d = (start + k) & 3
