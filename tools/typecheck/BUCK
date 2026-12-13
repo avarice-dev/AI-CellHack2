@@ -1,0 +1,14 @@
+# Type-check ratchet over every python_library's sources (see test_types.py).  The baseline is the mypy error
+# count on 2026-12-12; it may only go down.
+python_test(
+    name = "typecheck",
+    srcs = ["test_types.py"],
+    resources = ["baseline.txt"],
+    deps = [
+        "//cells:cells",
+        "//sim:sim",
+        "//third-party/python:mypy",
+        "//tools/replay:replay",
+        "//tools/search:search",
+    ],
+)
