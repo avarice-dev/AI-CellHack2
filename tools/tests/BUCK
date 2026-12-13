@@ -1,0 +1,41 @@
+# One python_test per test file.  The tests find the repository from their own location, so every file
+# they read must be in their link tree at its repository path: that is what the deps provide.
+
+python_test(
+    name = "test_check_cells",
+    srcs = ["test_check_cells.py"],
+    deps = ["//cells:check_cells"],
+)
+
+python_test(
+    name = "test_fresh_clone",
+    srcs = ["test_fresh_clone.py"],
+    deps = ["//tools/replay:replay"],
+)
+
+python_test(
+    name = "test_pull_script",
+    srcs = ["test_pull_script.py"],
+    deps = ["//tools/replay:replay"],
+)
+
+python_test(
+    name = "test_replay_tools",
+    srcs = ["test_replay_tools.py"],
+    deps = ["//tools/replay:replay"],
+)
+
+# test_review.py imports Tree from test_replay_tools.py.
+python_library(
+    name = "replay_tools_tree",
+    srcs = ["test_replay_tools.py"],
+)
+
+python_test(
+    name = "test_review",
+    srcs = ["test_review.py"],
+    deps = [
+        ":replay_tools_tree",
+        "//tools/replay:replay",
+    ],
+)

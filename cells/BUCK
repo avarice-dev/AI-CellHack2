@@ -1,0 +1,7 @@
+# The cell checker.  Only check_cells.py for now, which tools/tests/test_check_cells.py needs; the
+# generators, cells and the checker's other imports get targets when cells/ moves to Buck2.
+python_library(
+    name = "check_cells",
+    srcs = ["check_cells.py"],
+    visibility = ["PUBLIC"],
+)

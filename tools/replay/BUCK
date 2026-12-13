@@ -1,0 +1,8 @@
+# The replay tools.  The scripts import each other (pulls.py) from their own folder; the shell and
+# browser scripts are resources so the tests find them at their repository paths.
+python_library(
+    name = "replay",
+    srcs = glob(["*.py"]),
+    resources = glob(["*.sh", "*.js"]),
+    visibility = ["PUBLIC"],
+)

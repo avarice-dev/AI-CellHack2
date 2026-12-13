@@ -10,9 +10,11 @@ import gzip
 import json
 import os
 import struct
+import sys
 import unittest
 
-from test_replay_tools import Tree
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_replay_tools import Tree  # noqa: E402
 
 EAT, FEED, BIRTH, MOVE, DEATH = 4, 5, 1, 2, 3
 
