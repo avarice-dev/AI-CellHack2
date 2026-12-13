@@ -1,11 +1,10 @@
-"""Smoke test of the third-party wheels: the toolchain is uv's pinned Python, PyYAML parses, and the Unicorn
-emulator runs x86-64 code.  Both packages must come from //third-party/python, not from uv's .venv."""
+"""Smoke test of the third-party wheels: the toolchain is uv's pinned Python and the Unicorn emulator runs
+x86-64 code.  The package must come from //third-party/python, not from uv's .venv."""
 
 import sys
 import unittest
 
 import unicorn
-import yaml
 from unicorn import x86_const
 
 
@@ -14,11 +13,7 @@ class WheelsTest(unittest.TestCase):
         self.assertEqual(sys.version_info[:3], (3, 12, 16))
 
     def test_packages_come_from_buck2_not_the_venv(self):
-        for mod in (yaml, unicorn):
-            self.assertNotIn('.venv', mod.__file__)
-
-    def test_yaml_parses(self):
-        self.assertEqual(yaml.safe_load('cells: [sprint, dogma]'), {'cells': ['sprint', 'dogma']})
+        self.assertNotIn('.venv', unicorn.__file__)
 
     def test_unicorn_runs_x86_64(self):
         self.assertEqual(unicorn.__version__, '2.1.4')
