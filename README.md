@@ -48,7 +48,7 @@ In a clean clone, `sim/validate.py` and the FIT/TEST checks in `sim/tests/test_r
 
 ## Quick start
 
-Run these commands from the repository root (Python 3.12+ recommended; the simulator uses only the standard library).
+Run these commands from the repository root. `uv run` provides Python 3.12.16, pinned in `pyproject.toml`; the simulator uses only the standard library.
 
 1. **Unit tests:**
    ```bash

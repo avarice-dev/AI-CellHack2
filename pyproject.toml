@@ -2,7 +2,7 @@
 name = "cellhack2"
 version = "0.1.0"
 description = "cellhack2 rig tooling — sim/cells emulation and materialized overlay validators"
-requires-python = ">=3.12,<3.13"
+requires-python = "==3.12.16"
 dependencies = [
     "pyyaml>=6.0",
     "unicorn==2.1.4",
