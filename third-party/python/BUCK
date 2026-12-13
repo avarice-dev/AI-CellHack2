@@ -1,0 +1,38 @@
+# Third-party Python packages, one prebuilt_python_library per uv.lock package.  Each wheel is the
+# Linux x86-64 one for Python 3.12 that uv.lock lists, with uv.lock's URL and sha256: when uv.lock
+# changes, update these by hand to match.
+
+http_file(
+    name = "pyyaml.whl",
+    urls = ["https://files.pythonhosted.org/packages/94/80/1d27f7084b983b7cfd1fb35e65a38276d9eddfdcdabc0922bb26cf9521bc/pyyaml-6.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"],
+    sha256 = "93bfb2459195406a518e2f487a9bbf01df240175f31e06f5a252ac6734c7bbf0",
+    out = "pyyaml-6.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+)
+
+prebuilt_python_library(
+    name = "pyyaml",
+    binary_src = ":pyyaml.whl",
+    visibility = ["PUBLIC"],
+)
+
+http_file(
+    name = "unicorn.whl",
+    urls = ["https://files.pythonhosted.org/packages/e7/df/ded5e3684c2d7600b30cc8a7530277b8cb36644a1a9d34cade7ebb45604c/unicorn-2.1.4-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"],
+    sha256 = "9d6e6dea140560de4ebd8446661f7ef84a357d428c14a3ef09dacd306ec8c239",
+    out = "unicorn-2.1.4-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+)
+
+prebuilt_python_library(
+    name = "unicorn",
+    binary_src = ":unicorn.whl",
+    visibility = ["PUBLIC"],
+)
+
+python_test(
+    name = "test_wheels",
+    srcs = ["test_wheels.py"],
+    deps = [
+        ":pyyaml",
+        ":unicorn",
+    ],
+)

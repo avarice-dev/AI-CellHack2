@@ -1,5 +1,54 @@
-load("@prelude//toolchains:demo.bzl", "system_demo_toolchains")
+# The toolchains cellhack2 builds with.  Python is uv's interpreter at the version pyproject.toml pins
+# (see python.sh); third-party packages come from //third-party/python, not from uv's .venv.
 
-# All the default toolchains, suitable for a quick demo or early prototyping.
-# Most real projects should copy/paste the implementation to configure them.
-system_demo_toolchains()
+load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
+load("@prelude//toolchains:cxx.bzl", "system_cxx_toolchain")
+load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
+load("@prelude//toolchains:python.bzl", "python_bootstrap_toolchain", "python_toolchain")
+load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
+load("@prelude//toolchains:zip_file.bzl", "zip_file_toolchain")
+
+command_alias(
+    name = "uv_python",
+    exe = "python.sh",
+    env = {"UV_PYTHON_PYPROJECT": "$(location root//:pyproject.toml)"},
+    visibility = ["PUBLIC"],
+)
+
+python_toolchain(
+    name = "python",
+    interpreter = ":uv_python",
+    extension_linker_flags = [],
+    visibility = ["PUBLIC"],
+)
+
+python_bootstrap_toolchain(
+    name = "python_bootstrap",
+    interpreter = ":uv_python",
+    visibility = ["PUBLIC"],
+)
+
+system_cxx_toolchain(
+    name = "cxx",
+    visibility = ["PUBLIC"],
+)
+
+system_genrule_toolchain(
+    name = "genrule",
+    visibility = ["PUBLIC"],
+)
+
+remote_test_execution_toolchain(
+    name = "remote_test_execution",
+    visibility = ["PUBLIC"],
+)
+
+noop_test_toolchain(
+    name = "test",
+    visibility = ["PUBLIC"],
+)
+
+zip_file_toolchain(
+    name = "zip_file",
+    visibility = ["PUBLIC"],
+)
