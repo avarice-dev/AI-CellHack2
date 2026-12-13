@@ -16,3 +16,11 @@ python_library(
     resources = [".python-version", "pyproject.toml"],
     visibility = ["//third-party/python/..."],
 )
+
+# uv.lock at the root of a test's link tree, for the test that third-party/python/BUCK matches it
+# (//third-party/python:test_lock).
+python_library(
+    name = "uv_lock",
+    resources = ["uv.lock"],
+    visibility = ["//third-party/python/..."],
+)

@@ -123,3 +123,11 @@ python_test(
     srcs = ["test_python_pin.py"],
     deps = ["//:python_pins"],
 )
+
+# This file against uv.lock: every package's wheel URL, sha256 and deps (see test_lock.py).
+python_test(
+    name = "test_lock",
+    srcs = ["test_lock.py"],
+    resources = ["BUCK"],
+    deps = ["//:uv_lock"],
+)
