@@ -25,13 +25,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
 import lib_refill as R  # noqa: E402
-import gen_sprint as G  # noqa: E402
-import gen_scourge as S  # noqa: E402
 
-REFILL_MIN, THREAT_MIN = S.REFILL_MIN, S.THREAT_MIN
+REFILL_MIN, THREAT_MIN = 12, 16    # gate 1 and the prey rule (Scourge's values)
 FEED_D = 12
-FEED_MARGIN = S.FEED_MARGIN
-FEED_MIN, FEED_TMAX = S.FEED_MIN, S.FEED_TMAX
+FEED_MARGIN = 4                    # donors below the cap feed a friend <= e - 4 (Scourge's)
+FEED_MIN, FEED_TMAX = 47, 46       # capped donors: e >= 47 feed a friend <= 46 (Covetous's)
 GRAB_G = 8              # grab-assist donor floor
 GRAB_TMAX = 4           # grab-assist target energy < 5
 EDGE = 10               # scout only if the start is within this many squares of an edge
@@ -249,7 +247,7 @@ def generate(feed_d=FEED_D, grab_g=GRAB_G, edge=EDGE, steps=STEPS):
     gb = '\n'.join(GRAB_DIR % {'idx': i, 'name': A.DIR_NAMES[d], 'uname': A.DIR_NAMES[d].upper(),
                                'gt': GRAB_TMAX, 'ring': sum(1 << q for q in RING[d])}
                    for d, i in GRAB_ORDER)
-    p = {'smin': G.SPLIT_MIN, 'tmin': THREAT_MIN, 'late': G.LATE_TICK, 'nb': A.N_MASKS,
+    p = {'smin': A.SPLIT_MIN, 'tmin': THREAT_MIN, 'late': A.LATE_TICK, 'nb': A.N_MASKS,
          'rmin': REFILL_MIN, 'fd': feed_d, 'fm': FEED_MARGIN, 'fmin': FEED_MIN, 'tmax': FEED_TMAX,
          'g': grab_g, 'gt': GRAB_TMAX, 'edge': edge, 'steps': steps,
          'feedblock': A.feed_block(), 'grabblock': gb, 'win': R.WIN, 'winend': R.WIN + 15, 'nmax': R.N_REFILL - 1,

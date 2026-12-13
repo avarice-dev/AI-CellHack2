@@ -90,9 +90,9 @@ class PestilenceGenTest(unittest.TestCase):
         self.assertEqual(back, load('gen_schism').generate().rstrip('\n') + '\n')
 
     def test_move_table_is_the_refill_masks(self):
-        S = self.gen.S
-        act, thr = S.refill_tables()
-        rmin = min(S.REFILL_MIN, S.THREAT_MIN)
+        H = load('gen_schism')
+        act, thr = load('lib_refill').refill_tables(H.REFILL_MIN, H.THREAT_MIN)
+        rmin = min(H.REFILL_MIN, H.THREAT_MIN)
         refill = {m for m in act if act[m] and thr[m] == rmin}
         mt = self.gen.move_table()
         self.assertTrue(refill)

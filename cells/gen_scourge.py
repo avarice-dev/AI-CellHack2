@@ -29,16 +29,15 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_asm as A  # noqa: E402
 import lib_refill as R  # noqa: E402
 import lib_refill_cell as RC  # noqa: E402
-import gen_sprint as G  # noqa: E402
-import gen_covetous as C  # noqa: E402
 
 REFILL_MIN = 12         # parent energy for a refill: child floor(e/2) >= R = 6
 THREAT_MIN = 16         # prey rule: a normal split near an enemy only if the child gets >= 8
 FEED_D = 16             # donor floor
 FEED_MARGIN = 4         # donors below the cap feed a friend <= e - 4
-FEED_MIN, FEED_TMAX = C.FEED_MIN, C.FEED_TMAX   # capped donors (Covetous): e >= 47 feed a friend <= 46
+FEED_MIN, FEED_TMAX = 47, 46    # capped donors: e >= 47 feed a friend <= 46 (Covetous's values)
 
 
 def refill_tables():
@@ -85,9 +84,9 @@ HEADER = """\
 
 def generate(refill_min=REFILL_MIN, threat_min=THREAT_MIN, feed_d=FEED_D, feed_margin=FEED_MARGIN,
              feed_min=FEED_MIN, feed_tmax=FEED_TMAX):
-    p = {'smin': G.SPLIT_MIN, 'tmin': threat_min, 'late': G.LATE_TICK, 'rmin': refill_min, 'r': refill_min // 2,
+    p = {'smin': A.SPLIT_MIN, 'tmin': threat_min, 'late': A.LATE_TICK, 'rmin': refill_min, 'r': refill_min // 2,
          'fd': feed_d, 'fm': feed_margin, 'fmin': feed_min, 'tmax': feed_tmax}
-    return HEADER % p + RC.body(G.SPLIT_MIN, threat_min, G.LATE_TICK, refill_min, feed_d, feed_margin, feed_min,
+    return HEADER % p + RC.body(A.SPLIT_MIN, threat_min, A.LATE_TICK, refill_min, feed_d, feed_margin, feed_min,
                                 feed_tmax)
 
 

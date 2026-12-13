@@ -26,11 +26,11 @@ sim/cells_ref.sprint over all 4^4 adjacent types x energies {0,4,5,15,16,50} x e
 on/off x tick {0,2980}, comparing action and instruction count.  For covetous: SSE constants aligned, bite_tbl
 holds only 0 or eat actions (entry 0 = 0), split_tbl only valid actions, the bite exit is `jnz rel32` to EXIT_ADDR,
 and a Unicorn diff against sim/cells_ref.covetous that also varies neighbour energies.  For scourge: the same
-static checks plus act_tbl (only 0 or split actions, bytes equal to gen_scourge.refill_tables()) and thr_tbl,
-the gate-1 exit is `jae rel32` to EXIT_ADDR, and a Unicorn diff against sim/cells_ref.scourge that also places
-enemies on the refill window's squares and on the unread squares 2 and 22.  For contagion: Scourge's checks,
-its bite and gate-1 source lines verbatim (no memory access there), and a Unicorn diff against
-sim/cells_ref.contagion that also varies memory state and position and compares memory after the call.
+static checks plus act_tbl (only 0 or split actions, bytes equal to lib_refill.refill_tables() with the cell's
+REFILL_MIN and THREAT_MIN) and thr_tbl, the gate-1 exit is `jae rel32` to EXIT_ADDR, and a Unicorn diff against
+sim/cells_ref.scourge that also places enemies on the refill window's squares and on the unread squares 2 and 22.
+For contagion: Scourge's checks, its bite and gate-1 source lines verbatim (no memory access there), and a Unicorn
+diff against sim/cells_ref.contagion that also varies memory state and position and compares memory after the call.
 For misfortune: generated source, aligned SSE constants, table bytes, the 0x67 prefix on every esi-indexed operand
 (no rsi-indexed memory operand), the build review's path table and a Unicorn diff against
 sim/cells_ref.make_misfortune(cap='B', exact=1) with registers and xmm zeroed at entry (outputs in sim/out/misfortune/asm/).
@@ -412,8 +412,8 @@ def diff_covetous(blob, ref='covetous'):
     print('  unicorn diff: %d cases, %d mismatches' % (n, mism))
 
 
-def check_scourge(blob, syms, lst, vex=False):
-    import gen_scourge
+def check_scourge(blob, syms, lst, gen, vex=False):
+    """Static checks of a refill cell; gen is the generator module holding its REFILL_MIN and THREAT_MIN."""
     import lib_refill
     off = {k: v - CODE_BASE for k, v in syms.items() if v >= CODE_BASE}
     consts = [k for k in ('kEnemy', 'kRefill', 'kTwoLo', 'kTwoHi') if k in syms]   # Complacency (never hold): no kTwo*
@@ -442,9 +442,10 @@ def check_scourge(blob, syms, lst, vex=False):
     bad = [i for i, b in enumerate(blob[at:ae]) if b != 0 and not 0x20 <= b <= 0x23]
     if bad:
         fail('scourge act_tbl entries neither 0 nor a split: %s' % bad[:10])
-    act, thr = gen_scourge.refill_tables()
+    act, thr = lib_refill.refill_tables(gen.REFILL_MIN, gen.THREAT_MIN)
     if any(blob[at + m] != a for m, a in act.items()) or any(blob[tt + m] != t for m, t in thr.items()):
-        fail('scourge act_tbl/thr_tbl bytes differ from gen_scourge.refill_tables()')
+        fail('scourge act_tbl/thr_tbl bytes differ from lib_refill.refill_tables(%d, %d)'
+             % (gen.REFILL_MIN, gen.THREAT_MIN))
     j = off['slow'] - 6
     code = blob[j:j + 6]
     store = 'setlock' if 'setlock' in syms else 'setq' if 'setq' in syms else None
@@ -526,7 +527,8 @@ def diff_scourge(blob, ref='scourge', ticks=(0, 2980), policy=None, bet_until=No
 def check_contagion(blob, syms, lst, vex=False):
     """Scourge's static checks, plus: the bite and gate-1 source lines are Scourge's verbatim (Endemic: Woe's)."""
     me, base = ('endemic', 'woe') if vex else ('contagion', 'scourge')
-    check_scourge(blob, syms, lst, vex)
+    import gen_contagion
+    check_scourge(blob, syms, lst, gen_contagion, vex)      # Endemic's numbers are Contagion's
     def fast(path):
         txt = open(path).read()
         return txt[txt.index('start:'):txt.index('	test		al, al')]
@@ -1451,11 +1453,10 @@ def check_doctrine(path, blob, syms, lst):
     """Doctrine (plans/doctrine-cell/benchmark-report.md section 5): generated source, written fresh rather than
     spliced from gen_misfortune2 (US-1: no dead Cap B tables -- none of DOCTRINE_DEAD may be defined), aligned
     SSE constants, table bytes (k16_tbl / pat1_tbl / arm_tbl reused unchanged from the arm_tbl variant; bite_tbl
-    from lib_asm; act_tbl / thr_tbl from gen_scourge), one FF 24 C5 arm jump, a global T_NOFEED tick gate
+    from lib_asm; act_tbl / thr_tbl from lib_refill), one FF 24 C5 arm jump, a global T_NOFEED tick gate
     ahead of any FEED, no Cap B padding (`times 25/31 xor`), 0x67 on every esi-indexed operand, no rsi-indexed
     memory operand."""
     import gen_doctrine as D
-    import gen_misfortune as M
     src = open(path).read()
     if src != D.generate():
         fail('doctrine.asm differs from gen_doctrine.generate()')
@@ -1476,12 +1477,12 @@ def check_doctrine(path, blob, syms, lst):
     def tb(name, n):
         o = syms[name] - CODE_BASE
         return blob[o:o + n]
-    import gen_scourge as S
     import lib_armed
     import lib_asm
-    act, thr = S.refill_tables()
-    want = {'k16_tbl': bytes(M.k_of(te) * 16 for te in range(256)),
-            'pat1_tbl': b''.join(lib_armed.pattern_row(d, k) for d in range(4) for k in range(M.K_MAX + 1)),
+    import lib_refill
+    act, thr = lib_refill.refill_tables(D.REFILL_MIN, D.THREAT_MIN)
+    want = {'k16_tbl': bytes(lib_armed.k_of(te, D.K_MAX) * 16 for te in range(256)),
+            'pat1_tbl': b''.join(lib_armed.pattern_row(d, k) for d in range(4) for k in range(D.K_MAX + 1)),
             'arm_tbl': b''.join(struct.pack('<Q', syms['arm_' + n.lower()]) for n in D.ARM_STUBS),
             'dir_idx': bytes(D.IDX), 'act_tbl_end': b'', 'thr_tbl_end': b''}
     del want['act_tbl_end'], want['thr_tbl_end']
@@ -1502,7 +1503,7 @@ def check_doctrine(path, blob, syms, lst):
     for m, v in thr.items():
         want_tt[m] = v
     if bytes(at) != bytes(want_at) or bytes(tt) != bytes(want_tt):
-        fail('doctrine act_tbl / thr_tbl bytes differ from gen_scourge.refill_tables()')
+        fail('doctrine act_tbl / thr_tbl bytes differ from lib_refill.refill_tables(REFILL_MIN, THREAT_MIN)')
     ents = struct.unpack('<4Q', tb('arm_tbl', 32))
     stubs = [syms['arm_' + nm.lower()] for nm in D.ARM_STUBS]
     if list(ents) != stubs or len(set(stubs)) != 4 or not all(syms['arm'] < e < syms['boxed'] for e in ents):
@@ -2087,14 +2088,15 @@ def main():
             if have_uc:
                 diff_covetous(blob, name)
         elif kind == 'scourge':
-            check_scourge(blob, syms, lst, vex)
+            import gen_scourge
+            check_scourge(blob, syms, lst, gen_scourge, vex)        # Woe's numbers are Scourge's
             if have_uc:
                 diff_scourge(blob, name)
         elif name == 'complacency':
             import gen_complacency
             import cells_ref
             T = gen_complacency.FREE_UNTIL
-            check_scourge(blob, syms, lst)
+            check_scourge(blob, syms, lst, gen_complacency)
             if open(p).read() != gen_complacency.generate():
                 fail('complacency.asm differs from gen_complacency.generate()')
             if have_uc:
@@ -2103,7 +2105,7 @@ def main():
         elif name == 'schism':
             import gen_schism
             import cells_ref
-            check_scourge(blob, syms, lst)
+            check_scourge(blob, syms, lst, gen_schism)
             if syms['kZero'] % 16:
                 fail('schism kZero is not 16-byte aligned')
             if open(p).read() != gen_schism.generate():
@@ -2114,7 +2116,7 @@ def main():
         elif name == 'bane':
             import gen_bane
             import cells_ref
-            check_scourge(blob, syms, lst)
+            check_scourge(blob, syms, lst, gen_bane)
             if syms['kZero'] % 16:
                 fail('bane kZero is not 16-byte aligned')
             if open(p).read() != gen_bane.generate():
@@ -2125,7 +2127,8 @@ def main():
         elif name == 'bane2':
             import gen_bane2
             import cells_ref
-            check_scourge(blob, syms, lst)
+            import gen_bane
+            check_scourge(blob, syms, lst, gen_bane)   # the Bane line's numbers are Bane's
             if syms['kZero'] % 16:
                 fail('bane2 kZero is not 16-byte aligned')
             if open(p).read() != gen_bane2.generate():
@@ -2150,7 +2153,8 @@ def main():
             import gen_bane3
             import lib_asm
             import cells_ref
-            check_scourge(blob, syms, lst)
+            import gen_bane
+            check_scourge(blob, syms, lst, gen_bane)   # the Bane line's numbers are Bane's
             if any(syms[k] % 16 for k in ('kZero', 'kNearLo', 'kNearHi')):
                 fail('bane3 kZero / kNearLo / kNearHi are not 16-byte aligned')
             if open(p).read() != gen_bane3.generate():
@@ -2177,7 +2181,8 @@ def main():
         elif name == 'conviction':
             import gen_conviction
             import cells_ref
-            check_scourge(blob, syms, lst)
+            import gen_bane
+            check_scourge(blob, syms, lst, gen_bane)   # the Bane line's numbers are Bane's
             if any(syms[k] % 16 for k in ('kZero', 'kNearLo', 'kNearHi')):
                 fail('conviction kZero / kNearLo / kNearHi are not 16-byte aligned')
             if open(p).read() != gen_conviction.generate():
@@ -2200,7 +2205,8 @@ def main():
         elif name == 'penalty':
             import gen_penalty
             import cells_ref
-            check_scourge(blob, syms, lst)
+            import gen_bane
+            check_scourge(blob, syms, lst, gen_bane)   # the Bane line's numbers are Bane's
             if any(syms[k] % 16 for k in ('kZero', 'kNearLo', 'kNearHi')):
                 fail('penalty kZero / kNearLo / kNearHi are not 16-byte aligned')
             if open(p).read() != gen_penalty.generate():
@@ -2218,7 +2224,8 @@ def main():
             import gen_pestilence
             import lib_refill
             import cells_ref
-            check_scourge(blob, syms, lst)
+            import gen_schism
+            check_scourge(blob, syms, lst, gen_schism)   # Schism's numbers
             if open(p).read() != gen_pestilence.generate():
                 fail('pestilence.asm differs from gen_pestilence.generate()')
             mt = blob[syms['mv_tbl'] - CODE_BASE:syms['mv_tbl_end'] - CODE_BASE]

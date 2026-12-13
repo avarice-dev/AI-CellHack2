@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
 import lib_refill as R  # noqa: E402
 import lib_walker as WK  # noqa: E402
-import gen_scourge as S  # noqa: E402
 
+REFILL_MIN, THREAT_MIN = 12, 16    # gate 1 and the prey rule (Scourge's values)
 K_CAP = 16
 K12 = 1
 QUIET_FEED_CAP = 24
@@ -227,7 +227,7 @@ def generate(k_cap=K_CAP, k12=K12, quiet_cap=QUIET_FEED_CAP):
     out += A.emit_runs({m: '0x%02x' % a for m, a in A.bite_table().items()}, '0x00', 'db')
     out.append('bite_tbl_end:')
     out.append('')
-    act, thr = S.refill_tables()
+    act, thr = R.refill_tables(REFILL_MIN, THREAT_MIN)
     out.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed' % R.N_REFILL)
     out.append('act_tbl:')
     out += A.emit_table(act, R.N_REFILL, 0)

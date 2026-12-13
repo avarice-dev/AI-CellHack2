@@ -13,7 +13,7 @@ replaces the Cap B pull with a different, cheaper boxed rule.  The parts the spe
 (the 2-instruction armed bite, the 17-instruction arm_tbl variant, the standard 64-byte memory map, the
 two-tier walker) are reused by importing the *table-generating functions* of the modules that already
 built and checker-verified them (the shared cells/lib_armed.py's pattern_row, lib_asm's bite_table and
-NEIGHBOUR_IDX, lib_refill's gate 1, and gen_misfortune's k_of) -- not by copying their generated .asm text.
+NEIGHBOUR_IDX, lib_refill's gate 1, lib_armed's k_of) -- not by copying their generated .asm text.
 
 Memory (identical to Bane v2 / Misfortune / Dogma): [0] bearing, [1] steps left, [4..7] (x | y << 16) of the
 square this cell last split from; [8] e0, the energy at the last arming; [13 + e] slot(e) for e = 0..50
@@ -58,10 +58,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
 import lib_refill as R  # noqa: E402
 import lib_armed as AR  # noqa: E402
-import gen_scourge as S  # noqa: E402
-import gen_misfortune as M  # noqa: E402
 
 MEM_E0, SLOT0 = 8, 13
+K_MAX = 5                          # armed bites after the first, at most (Misfortune's value)
+REFILL_MIN, THREAT_MIN = 12, 16    # gate 1 and the prey rule (Scourge's values)
 K_LONG, K_SHORT = 8, 2            # two-tier walker (OQ-1)
 HOLD_MIN = 10                     # prey hold: split at once from this energy (Misfortune v2's hotfix)
 T_NOFEED = 100                     # global zero-feed tick gate (OQ-2)
@@ -299,7 +299,7 @@ def generate():
     out = [HEADER % p, CODE % p]
     for n in DIRN:
         d = DIRN.index(n)
-        out.append(STUB % {'name': n, 'off': ENERGY_OFF[d], 'row': d * (M.K_MAX + 1) * 16})
+        out.append(STUB % {'name': n, 'off': ENERGY_OFF[d], 'row': d * (K_MAX + 1) * 16})
     out.append(BOXED % p)
     out.append('\n; ---- constants (legacy-SSE memory operands must be 16-byte aligned)\n\talign 16')
     out.append('kEnemy:\tdb %s\t; 2 at UP / LEFT / RIGHT / DOWN lanes (window idx 7..22)' % A.K_ENEMY)
@@ -320,10 +320,10 @@ def generate():
     out.append('')
     out.append('k16_tbl:\t\t\t; pattern row offset k * 16 by te (te 0..255)')
     for _ in range(4):
-        out.append('\tdb ' + ','.join('%d' % (M.k_of(te) * 16) for te in range(256)))
+        out.append('\tdb ' + ','.join('%d' % (AR.k_of(te, K_MAX) * 16) for te in range(256)))
     out.append('pat1_tbl:\t\t\t; 16-byte rows (d, k): slots e0 - 4 .. e0 + 11')
     for d in range(4):
-        for k in range(M.K_MAX + 1):
+        for k in range(K_MAX + 1):
             out.append('\tdb %s\t; d %d, k %d' % (', '.join('0x%02x' % x for x in AR.pattern_row(d, k)), d, k))
     out.append('')
     out.append('; ---- bite_tbl: %d bytes, index = adjacent-enemy mask; 0 = no enemy' % A.N_MASKS)
@@ -331,7 +331,7 @@ def generate():
     out += A.emit_runs({m: '0x%02x' % a for m, a in A.bite_table().items()}, '0x00', 'db')
     out.append('bite_tbl_end:')
     out.append('')
-    act, thr = S.refill_tables()
+    act, thr = R.refill_tables(REFILL_MIN, THREAT_MIN)
     out.append('; ---- act_tbl: %d bytes, index = gate-1 mask; split action, 0 = boxed' % R.N_REFILL)
     out.append('act_tbl:')
     out += A.emit_table(act, R.N_REFILL, 0)

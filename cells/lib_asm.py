@@ -1,7 +1,8 @@
 """The cell generators' shared toolkit: the game's encodings, the view geometry, the bite and split rules every
 table-driven cell uses, the common SSE constants and feed block, and the NASM table emitters.
 
-No cell's tuning lives here: thresholds, ticks and energies belong to the cell that chose them.  The other lib_*
+No cell's tuning lives here: thresholds and energies belong to the cell that chose them.  The game's rules
+(docs/cellhack.inc) and LATE_TICK, the one strategy value every cell shares, do.  The other lib_*
 modules hold larger shared parts (lib_refill: gate 1; lib_refill_cell: the refill cells' body; lib_armed: the
 armed-bite rows; lib_walker: the two-tier walker).  Generators import lib_* and their own family line, never sim/
 (cells/BUCK relies on that).
@@ -20,6 +21,10 @@ DIR_UP, DIR_RIGHT, DIR_DOWN, DIR_LEFT = 0, 1, 2, 3
 DIR_NAMES = ('up', 'right', 'down', 'left')
 ACT_NOP, ACT_REST, ACT_SPLIT, ACT_EAT, ACT_FEED = 0x00, 0x01, 0x20, 0x30, 0x40
 GAME_TICKS = 3000       # ticks in a game (VIEW_TICK runs 0 .. GAME_TICKS - 1)
+SPLIT_MIN = 5           # least energy that can split (docs/cellhack.inc SPLIT_MIN)
+
+# ---- the shared strategy value
+LATE_TICK = GAME_TICKS - 20     # 2980: from this tick on a cell splits whatever is in view (no prey hold)
 
 # ---- view geometry: the 5x5 view, row-major, self at index 12
 NEIGHBOUR_IDX = (7, 13, 17, 11)                     # view index of the neighbour UP, RIGHT, DOWN, LEFT

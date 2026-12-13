@@ -15,9 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
 
-SPLIT_MIN = 5
-THREAT_MIN = 16      # split threshold while an enemy is anywhere in the 5x5 view
-LATE_TICK = 2980     # from this tick on the threshold is SPLIT_MIN regardless of enemies
+THREAT_MIN = 16      # split threshold while an enemy is anywhere in the 5x5 view (below: SPLIT_MIN, the game's)
 
 
 HEADER = """\
@@ -111,7 +109,7 @@ fight_tbl:
 
 
 def generate():
-    p = {'smin': SPLIT_MIN, 'tmin': THREAT_MIN, 'late': LATE_TICK, 'n': A.N_MASKS,
+    p = {'smin': A.SPLIT_MIN, 'tmin': THREAT_MIN, 'late': A.LATE_TICK, 'n': A.N_MASKS,
          'kenemy': A.K_ENEMY, 'kempty': A.K_EMPTY, 'ktwolo': A.K_TWO_LO, 'ktwohi': A.K_TWO_HI}
     lines = [HEADER % p + CODE % p]
     fe = {0: 'slow'}

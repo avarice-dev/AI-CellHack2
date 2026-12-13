@@ -24,8 +24,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
-import gen_sprint as G  # noqa: E402
-import gen_scourge as S  # noqa: E402
 import gen_bane as B  # noqa: E402
 
 K_LONG = 8              # steps of a cell's first child from a square (forward)
@@ -161,7 +159,7 @@ MID_TO = 'boxed:\n'
 
 
 def params(k_long=K_LONG, k_short=K_SHORT, t_early=T_EARLY):
-    return {'smin': G.SPLIT_MIN, 'tmin': S.THREAT_MIN, 'rmin': S.REFILL_MIN, 'late': G.LATE_TICK,
+    return {'smin': A.SPLIT_MIN, 'tmin': B.THREAT_MIN, 'rmin': B.REFILL_MIN, 'late': A.LATE_TICK,
             'klong': k_long, 'kshort': k_short, 'tearly': t_early, 'bear': MEM_BEAR, 'steps': MEM_STEPS,
             'pos': MEM_POS, 'pos3': MEM_POS + 3, 'probes': PROBE * 3, 'lock': MEM_LOCK, 'lockact': MEM_LOCKACT,
             'lbase': LOCK_BASE}

@@ -22,8 +22,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
-import gen_sprint as G  # noqa: E402
 
+THREAT_MIN = 16         # split threshold with an enemy in the 5x5 view (Sprint's value)
 FEED_MIN = 47
 FEED_TMAX = 46
 
@@ -121,7 +121,7 @@ bite_tbl:
 """
 
 def generate(feed_min=FEED_MIN, feed_tmax=FEED_TMAX):
-    p = {'smin': G.SPLIT_MIN, 'tmin': G.THREAT_MIN, 'late': G.LATE_TICK, 'n': A.N_MASKS,
+    p = {'smin': A.SPLIT_MIN, 'tmin': THREAT_MIN, 'late': A.LATE_TICK, 'n': A.N_MASKS,
          'fmin': feed_min, 'tmax': feed_tmax, 'feedblock': A.feed_block(),
          'kenemy': A.K_ENEMY, 'kempty': A.K_EMPTY, 'ktwolo': A.K_TWO_LO, 'ktwohi': A.K_TWO_HI}
     lines = [HEADER % p + CODE % p]

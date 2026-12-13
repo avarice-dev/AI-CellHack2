@@ -24,7 +24,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
 import lib_refill as R  # noqa: E402
-import gen_sprint as G  # noqa: E402
 import gen_scourge as S  # noqa: E402
 
 WIN = R.WIN                     # view idx 6..21, read once by the bite
@@ -32,9 +31,10 @@ LANE = {A.DIR_UP: 7 - WIN, A.DIR_LEFT: 11 - WIN, A.DIR_RIGHT: 13 - WIN, A.DIR_DO
 N_BITE = (max(A.bite_table()) << 1) + 1                    # 0x451 << 1 = 0x8a2 -> 2211 bytes
 refill_mask = R.refill_mask
 N_REFILL = R.N_REFILL
+REFILL_MIN, THREAT_MIN = S.REFILL_MIN, S.THREAT_MIN     # Scourge's (family line: Woe makes Scourge's decisions)
 
 
-def refill_tables(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN):
+def refill_tables(refill_min=REFILL_MIN, threat_min=THREAT_MIN):
     """Gate 1's tables, Scourge's by default (Woe makes Scourge's decisions)."""
     return R.refill_tables(refill_min, threat_min)
 
@@ -142,7 +142,7 @@ bite_tbl:
 
 def params(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN, feed_d=S.FEED_D, feed_margin=S.FEED_MARGIN,
            feed_min=S.FEED_MIN, feed_tmax=S.FEED_TMAX):
-    return {'smin': G.SPLIT_MIN, 'tmin': threat_min, 'late': G.LATE_TICK, 'nb': N_BITE,
+    return {'smin': A.SPLIT_MIN, 'tmin': threat_min, 'late': A.LATE_TICK, 'nb': N_BITE,
             'rmin': refill_min, 'r': refill_min // 2, 'fd': feed_d, 'fm': feed_margin,
             'fmin': feed_min, 'tmax': feed_tmax, 'feedblock': A.feed_block(), 'win': WIN, 'winend': WIN + 15,
             'nmax': N_REFILL - 1,
@@ -150,7 +150,7 @@ def params(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN, feed_d=S.FEED_D, fe
             'krefill': R.K_REFILL, 'ktwolo': A.K_TWO_LO, 'ktwohi': A.K_TWO_HI}
 
 
-def tables(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN):
+def tables(refill_min=REFILL_MIN, threat_min=THREAT_MIN):
     """The bite / act / thr table lines (shared with gen_endemic.py)."""
     act, thr = refill_tables(refill_min, threat_min)
     lines = A.emit_runs({m: '0x%02x' % a for m, a in bite_table().items()}, '0x00', 'db')
@@ -175,7 +175,7 @@ def tables(refill_min=S.REFILL_MIN, threat_min=S.THREAT_MIN):
 def generate(**kw):
     p = params(**kw)
     lines = [HEADER % p + CODE % p]
-    lines += tables(kw.get('refill_min', S.REFILL_MIN), kw.get('threat_min', S.THREAT_MIN))
+    lines += tables(kw.get('refill_min', REFILL_MIN), kw.get('threat_min', THREAT_MIN))
     return '\n'.join(lines) + '\n'
 
 

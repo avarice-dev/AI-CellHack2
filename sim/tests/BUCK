@@ -129,7 +129,7 @@ CELLS_PY = {
     "test_covetous": ["gen_covetous", "lib_asm"],
     "test_depravity": ["check_cells", "gen_depravity"],
     "test_penalty": ["gen_penalty"],
-    "test_pestilence": ["check_cells", "gen_pestilence", "gen_schism"],
+    "test_pestilence": ["check_cells", "gen_pestilence", "gen_schism", "lib_refill"],
     "test_schism": ["check_cells", "gen_schism"],
     "test_scourge": ["gen_scourge", "lib_refill"],
     "test_vex": ["check_cells", "gen_conceit", "gen_endemic", "gen_scourge", "gen_woe", "lib_asm"],

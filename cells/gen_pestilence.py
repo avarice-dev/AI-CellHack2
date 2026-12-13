@@ -15,7 +15,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_asm as A  # noqa: E402
 import lib_refill as R  # noqa: E402
-import gen_scourge as S  # noqa: E402
 import gen_schism as H  # noqa: E402
 
 MOVE_MIN = 20           # designs.md 11.2
@@ -34,10 +33,10 @@ COUNTS_TO = ";   Pestilence: move refill e >= %d 13; every path below except the
 
 
 def move_table():
-    """{mask: energy needed to move} for refill masks (Scourge's refill threshold, below its threat threshold)."""
-    act, thr = S.refill_tables()
-    rmin = min(S.REFILL_MIN, S.THREAT_MIN)
-    assert rmin < S.THREAT_MIN
+    """{mask: energy needed to move} for refill masks (Schism's refill threshold, below its threat threshold)."""
+    act, thr = R.refill_tables(H.REFILL_MIN, H.THREAT_MIN)
+    rmin = min(H.REFILL_MIN, H.THREAT_MIN)
+    assert rmin < H.THREAT_MIN
     return {m: MOVE_MIN for m, a in act.items() if a and thr[m] == rmin}
 
 

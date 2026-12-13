@@ -48,28 +48,28 @@ LIB_DEPS = {
 
 # generator module -> the modules it imports
 GEN_DEPS = {
-    "gen_bane": ["gen_schism", "gen_scourge", "gen_sprint", "lib_refill_cell"],
-    "gen_bane2": ["gen_bane", "gen_scourge", "gen_sprint", "lib_asm"],
+    "gen_bane": ["lib_asm", "lib_refill_cell"],
+    "gen_bane2": ["gen_bane", "lib_asm"],
     "gen_bane3": ["gen_bane2", "lib_asm"],
-    "gen_complacency": ["gen_scourge", "gen_sprint", "lib_refill_cell"],
-    "gen_conceit": ["gen_covetous", "gen_sprint", "lib_asm"],
-    "gen_contagion": ["gen_scourge", "gen_sprint", "lib_asm", "lib_refill"],
+    "gen_complacency": ["lib_asm", "lib_refill_cell"],
+    "gen_conceit": ["gen_covetous", "lib_asm"],
+    "gen_contagion": ["lib_asm", "lib_refill"],
     "gen_conviction": ["gen_bane2", "lib_asm"],
-    "gen_covetous": ["gen_sprint", "lib_asm"],
+    "gen_covetous": ["lib_asm"],
     "gen_depravity": ["gen_bane2", "gen_misfortune", "gen_misfortune2", "lib_asm"],
-    "gen_doctrine": ["gen_misfortune", "gen_scourge", "lib_armed", "lib_asm", "lib_refill"],
-    "gen_dogma": ["gen_scourge", "lib_asm", "lib_refill", "lib_walker"],
+    "gen_doctrine": ["lib_armed", "lib_asm", "lib_refill"],
+    "gen_dogma": ["lib_asm", "lib_refill", "lib_walker"],
     "gen_dysphoria": ["lib_armed", "lib_asm", "lib_refill", "lib_walker"],
-    "gen_endemic": ["gen_scourge", "gen_sprint", "gen_woe", "lib_asm", "lib_refill"],
+    "gen_endemic": ["gen_contagion", "gen_woe", "lib_asm", "lib_refill"],
     "gen_famine": ["gen_misfortune", "gen_misfortune2"],
     "gen_misfortune": ["gen_bane2", "lib_armed", "lib_asm"],
-    "gen_misfortune2": ["gen_bane2", "gen_misfortune", "gen_sprint"],
+    "gen_misfortune2": ["gen_bane2", "gen_misfortune", "lib_asm"],
     "gen_penalty": ["gen_conviction", "lib_asm"],
-    "gen_pestilence": ["gen_schism", "gen_scourge", "lib_asm", "lib_refill"],
-    "gen_schism": ["gen_complacency", "gen_scourge", "gen_sprint", "lib_refill_cell"],
-    "gen_scourge": ["gen_covetous", "gen_sprint", "lib_refill", "lib_refill_cell"],
+    "gen_pestilence": ["gen_schism", "lib_asm", "lib_refill"],
+    "gen_schism": ["gen_complacency", "lib_asm", "lib_refill_cell"],
+    "gen_scourge": ["lib_asm", "lib_refill", "lib_refill_cell"],
     "gen_sprint": ["lib_asm"],
-    "gen_woe": ["gen_scourge", "gen_sprint", "lib_asm", "lib_refill"],
+    "gen_woe": ["gen_scourge", "lib_asm", "lib_refill"],
 }
 
 # cell -> the modules its emit and check import besides the core (check_cells.py: main()'s branch for the cell and
@@ -77,22 +77,22 @@ GEN_DEPS = {
 CHECK_DEPS = {
     "scourge": ["gen_scourge", "lib_refill"],
     "woe": ["gen_scourge", "gen_woe", "lib_refill"],                 # check_scourge(vex=True)
-    "contagion": ["gen_scourge", "lib_refill"],                      # check_contagion -> check_scourge
-    "endemic": ["gen_scourge", "gen_woe", "lib_refill"],
-    "complacency": ["gen_complacency", "gen_scourge", "lib_refill"],
-    "schism": ["gen_schism", "gen_scourge", "lib_refill"],
-    "bane": ["gen_bane", "gen_scourge", "lib_refill"],
-    "bane2": ["gen_bane2", "gen_scourge", "lib_refill"],
-    "bane3": ["gen_bane3", "gen_scourge", "lib_asm", "lib_refill"],
-    "conviction": ["gen_conviction", "gen_scourge", "lib_refill"],
-    "penalty": ["gen_penalty", "gen_scourge", "lib_refill"],
-    "pestilence": ["gen_pestilence", "gen_scourge", "lib_refill"],
+    "contagion": ["gen_contagion", "lib_refill"],                    # check_contagion -> check_scourge
+    "endemic": ["gen_contagion", "gen_woe", "lib_refill"],
+    "complacency": ["gen_complacency", "lib_refill"],
+    "schism": ["gen_schism", "lib_refill"],
+    "bane": ["gen_bane", "lib_refill"],
+    "bane2": ["gen_bane", "gen_bane2", "lib_refill"],
+    "bane3": ["gen_bane", "gen_bane3", "lib_asm", "lib_refill"],
+    "conviction": ["gen_bane", "gen_conviction", "lib_refill"],
+    "penalty": ["gen_bane", "gen_penalty", "lib_refill"],
+    "pestilence": ["gen_pestilence", "gen_schism", "lib_refill"],
     "misfortune": ["gen_misfortune", "gen_misfortune2", "lib_armed"],
     "misfortune2": ["gen_misfortune", "gen_misfortune2", "lib_armed"],
     "misfortune2_armtbl": ["gen_misfortune", "gen_misfortune2", "lib_armed"],
     "depravity": ["gen_depravity", "gen_misfortune", "gen_misfortune2"],
     "famine": ["gen_famine", "gen_misfortune", "gen_misfortune2"],
-    "doctrine": ["gen_doctrine", "gen_misfortune", "gen_scourge", "lib_armed", "lib_asm"],
+    "doctrine": ["gen_doctrine", "lib_armed", "lib_asm", "lib_refill"],
     "dysphoria": ["gen_dysphoria", "lib_armed", "lib_asm", "lib_refill", "lib_walker"],
     "dogma": ["test_dogma"],                            # units() and the check call test_dogma
 }
@@ -129,7 +129,7 @@ python_library(
 python_library(
     name = "py_test_dogma",
     srcs = ["test_dogma.py"],
-    deps = [":py_check_cells", ":py_gen_dogma", ":py_gen_scourge", ":py_lib_asm", ":py_lib_refill", ":py_lib_walker"],
+    deps = [":py_check_cells", ":py_gen_dogma", ":py_lib_asm", ":py_lib_refill", ":py_lib_walker"],
 )
 
 python_library(

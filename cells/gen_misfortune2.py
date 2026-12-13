@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gen_sprint as G  # noqa: E402
+import lib_asm as A  # noqa: E402
 import gen_bane2 as B2  # noqa: E402
 import gen_misfortune as M  # noqa: E402
 
@@ -46,7 +46,7 @@ HEADER_ADD = """\
 
 def params():
     p = M.params()
-    p.update({'hmin': HOLD_MIN, 'late': G.LATE_TICK, 'steps': B2.MEM_STEPS})
+    p.update({'hmin': HOLD_MIN, 'late': A.LATE_TICK, 'steps': B2.MEM_STEPS})
     return p
 
 
