@@ -1,0 +1,6 @@
+# docs/cellhack.inc (read-only game interface) at its repository path, for the cell checker.
+python_library(
+    name = "cellhack_inc",
+    resources = ["cellhack.inc"],
+    visibility = ["PUBLIC"],
+)

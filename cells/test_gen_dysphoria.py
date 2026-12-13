@@ -54,7 +54,8 @@ class GenDysphoriaTest(unittest.TestCase):
         self.gen()
         self.assertTrue(os.path.exists(ASM), 'cells/dysphoria.asm has not been generated')
         r = subprocess.run([sys.executable, os.path.join(HERE, 'check_cells.py'), 'check', '--only', 'dysphoria'],
-                           cwd=ROOT, capture_output=True, text=True)
+                           cwd=ROOT, capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))  # this interpreter's packages
         out = r.stdout + r.stderr
         self.assertEqual(r.returncode, 0, out[-3000:])
         self.assertIn('ALL CHECKS PASSED', out)

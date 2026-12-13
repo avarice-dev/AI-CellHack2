@@ -50,7 +50,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-BUILD = os.path.join(HERE, 'build')
+BUILD = os.environ.get('CELLS_BUILD') or os.path.join(HERE, 'build')       # Buck2 points it at a target's units
+REPORTS = os.environ.get('CELLS_REPORTS') or os.path.join(ROOT, 'sim', 'out')   # per-cell asm reports (git-ignored)
 INC = os.path.join(ROOT, 'docs', 'cellhack.inc')
 sys.path.insert(0, os.path.join(ROOT, 'sim'))
 sys.path.insert(0, HERE)
@@ -2228,31 +2229,31 @@ def main():
         elif name in ('misfortune2', 'misfortune2_armtbl'):
             check_misfortune(p, blob, syms, lst, name)
             if have_uc:
-                odir = os.path.join(ROOT, 'sim', 'out', name, 'asm')    # git-ignored
+                odir = os.path.join(REPORTS, name, 'asm')    # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_misfortune(blob, out=os.path.join(odir, 'unicorn-diff.txt'), name=name)
         elif name == 'depravity':
             check_depravity(p, blob, syms, lst)
             if have_uc:
-                odir = os.path.join(ROOT, 'sim', 'out', 'depravity', 'asm')     # git-ignored
+                odir = os.path.join(REPORTS, 'depravity', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_depravity(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
         elif name == 'famine':
             check_famine(p, blob, syms, lst)
             if have_uc:
-                odir = os.path.join(ROOT, 'sim', 'out', 'famine', 'asm')     # git-ignored
+                odir = os.path.join(REPORTS, 'famine', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_famine(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
         elif name == 'doctrine':
             check_doctrine(p, blob, syms, lst)
             if have_uc:
-                odir = os.path.join(ROOT, 'sim', 'out', 'doctrine', 'asm')     # git-ignored
+                odir = os.path.join(REPORTS, 'doctrine', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_doctrine(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
         elif name == 'dysphoria':
             check_dysphoria(p, blob, syms, lst)
             if have_uc:
-                odir = os.path.join(ROOT, 'sim', 'out', 'dysphoria', 'asm')     # git-ignored
+                odir = os.path.join(REPORTS, 'dysphoria', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 diff_dysphoria(blob, out=os.path.join(odir, 'unicorn-diff.txt'))
                 mutants_dysphoria()
@@ -2264,7 +2265,7 @@ def main():
         elif name == 'misfortune':
             check_misfortune(p, blob, syms, lst)
             if have_uc:
-                odir = os.path.join(ROOT, 'sim', 'out', 'misfortune', 'asm')     # git-ignored
+                odir = os.path.join(REPORTS, 'misfortune', 'asm')     # git-ignored
                 os.makedirs(odir, exist_ok=True)
                 table = misfortune_path_table(blob)
                 print(table)

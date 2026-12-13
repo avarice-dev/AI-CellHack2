@@ -1,10 +1,139 @@
-# The cell generators, the checker and the committed cells (cells/*.asm, as resources at their
-# repository paths, which sim/tests reads).  The modules import each other by bare name after putting
-# this folder on sys.path, as they do when run from the repository.
+# The cells, built and checked in Buck2 the same way cells/check.sh does it (see check_cells.py):
+#
+#   gen_<cell>    genrule   gen_<cell>.py -> <cell>.asm                         (Python)
+#   sync_<cell>   sh_test   the committed cells/<cell>.asm equals gen_<cell>     ("edit generators, not assembly")
+#   emit_<cell>   genrule   check_cells.py emit: the cell's NASM inputs, with docs/cellhack.inc   (Python)
+#   asm_<cell>    genrule   nasm.sh: assemble.sh in the NASM-only Docker image   (NASM, never on the host)
+#   check_<cell>  sh_test   check_cells.py check on asm_<cell>'s outputs         (Python + Unicorn)
+#
+# Calibration probes (calib/*.asm) are hand-written: they get emit, asm and check, not gen or sync.
+# The shelved VEX cells (woe, conceit, endemic) pass check_<cell> with EXPECTED FAILURE in its output.  They
+# never ship, so their checks are labelled shelved: buck2 test //cells/... --exclude shelved skips them.
+
 python_library(
     name = "cells",
-    srcs = glob(["*.py"]),
-    resources = glob(["*.asm"]),
-    deps = ["//third-party/python:unicorn"],
+    srcs = glob(
+        ["*.py"],
+        exclude = ["test_gen_dysphoria.py", "test_check_dysphoria.py"],
+    ),
+    resources = glob(["*.asm", "calib/*.asm"]),
+    deps = [
+        "//docs:cellhack_inc",
+        "//sim:sim",
+        "//third-party/python:unicorn",
+    ],
     visibility = ["PUBLIC"],
+)
+
+python_binary(
+    name = "check_cells",
+    main_module = "cells.check_cells",
+    deps = [":cells"],
+)
+
+python_binary(
+    name = "gen_asm",
+    main_module = "cells.gen_asm",
+    deps = [":cells"],
+)
+
+export_file(name = "nasm.sh", src = "nasm.sh")
+
+export_file(name = "nasm.Dockerfile", src = "nasm.Dockerfile")
+
+export_file(name = "assemble.sh", src = "assemble.sh")
+
+# cell -> (generator module, generator argument)
+GENERATED = {
+    name: ("gen_misfortune2", "--armtbl") if name == "misfortune2_armtbl" else ("gen_" + name, "")
+    for name in [f[:-len(".asm")] for f in glob(["*.asm"])]
+}
+
+CALIB = [f[len("calib/"):-len(".asm")] for f in glob(["calib/*.asm"])]
+
+SHELVED = ["woe", "conceit", "endemic"]
+
+[
+    genrule(
+        name = "gen_" + name,
+        out = name + ".asm",
+        cmd = "$(exe :gen_asm) {} $OUT {}".format(gen, arg),
+    )
+    for name, (gen, arg) in GENERATED.items()
+]
+
+[
+    export_file(name = name + ".asm", src = name + ".asm")
+    for name in GENERATED
+]
+
+[
+    sh_test(
+        name = "sync_" + name,
+        test = "sync_test.sh",
+        args = [
+            "$(location :gen_{})".format(name),
+            "$(location :{}.asm)".format(name),
+            "uv run python cells/{}.py {}".format(gen, arg),
+        ],
+    )
+    for name, (gen, arg) in GENERATED.items()
+]
+
+[
+    genrule(
+        name = "emit_" + name,
+        out = "units",
+        cmd = "mkdir -p $OUT && CELLS_BUILD=$OUT $(exe :check_cells) emit --only " + name,
+    )
+    for name in list(GENERATED) + CALIB
+]
+
+[
+    genrule(
+        name = "asm_" + name,
+        out = "units",
+        cmd = "mkdir -p $OUT && cp -R $(location :emit_{})/. $OUT/ && ".format(name) +
+              "sh $(location :nasm.sh) $(location :nasm.Dockerfile) $(location :assemble.sh) $OUT",
+    )
+    for name in list(GENERATED) + CALIB
+]
+
+[
+    sh_test(
+        name = "check_" + name,
+        test = "check_cell.sh",
+        args = ["$(exe :check_cells)", name],
+        env = {"CELLS_BUILD": "$(location :asm_{})".format(name)},
+        labels = ["shelved"] if name in SHELVED else [],
+    )
+    for name in list(GENERATED) + CALIB
+]
+
+# cells/test_*.py.  test_dogma.py is a script (--mutants: every planted mutant must be caught).
+python_binary(
+    name = "test_dogma_bin",
+    main_module = "cells.test_dogma",
+    deps = [":cells"],
+)
+
+sh_test(
+    name = "test_dogma",
+    test = ":test_dogma_bin",
+    args = ["--mutants"],
+    env = {"CELLS_BUILD": "$(location :asm_dogma)"},
+)
+
+python_test(
+    name = "test_gen_dysphoria",
+    srcs = ["test_gen_dysphoria.py"],
+    deps = [":cells"],
+    env = {"CELLS_BUILD": "$(location :asm_dysphoria)"},
+)
+
+python_test(
+    name = "test_check_dysphoria",
+    srcs = ["test_check_dysphoria.py"],
+    deps = [":cells"],
+    env = {"CELLS_BUILD": "$(location :asm_dysphoria)"},
 )

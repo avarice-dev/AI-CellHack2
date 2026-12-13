@@ -19,7 +19,8 @@ class CheckDysphoriaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         r = subprocess.run([sys.executable, os.path.join(HERE, 'check_cells.py'), 'check', '--only', 'dysphoria'],
-                           cwd=ROOT, capture_output=True, text=True)
+                           cwd=ROOT, capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))  # this interpreter's packages
         cls.code, cls.out = r.returncode, r.stdout + r.stderr
 
     def test_checker_passes(self):
