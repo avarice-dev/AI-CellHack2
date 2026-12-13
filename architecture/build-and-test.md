@@ -52,11 +52,12 @@ Three labels leave out tests that need something a machine may not have.
 |---|---|---|
 | `//sim:engine` | `engine.py` | everything below |
 | `//sim:cells_ref` | `cells_ref.py` | `cells/*.py` (with `misfortune_dump`), the opening search |
-| `//sim:sim` | `bots`, `experiments`, `policies`, `rivals`, `run`, `treadmill`, `validate` | every simulator test |
+| `//sim:bots` | `bots.py` | with `engine` and `cells_ref`, the 13 tests in `NARROW` (`sim/tests/BUCK`), which load nothing else |
+| `//sim:sim` | `experiments`, `policies`, `rivals`, `run`, `treadmill`, `validate` | every other simulator test |
 | `//sim:batch`, `:dysphoria_bench`, `:growth`, `:misfortune_dump`, `:misfortune_runner` | one module each | the tests that import it (`SIM_EXTRA` in `sim/tests/BUCK`), `cells/check_cells.py` |
 | `//sim:scripts` | the runner and research scripts nothing imports | the type check only |
 
-A new `sim/*.py` must go into one of the lists in `sim/BUCK`: loading the file fails until it does. A new test file in `sim/tests/` needs an entry in that file's `TESTS` table, with the cells whose `.asm` it opens, so that editing one cell reaches only its readers.
+A new `sim/*.py` must go into one of the lists in `sim/BUCK`: loading the file fails until it does. A new test file in `sim/tests/` needs an entry in that file's `TESTS` table, with the cells whose `.asm` it opens, so that editing one cell reaches only its readers. Add it to `NARROW` too if it imports only `engine`, `cells_ref` and `bots` (and test modules that do the same); a `NARROW` test that starts importing more must leave the list, or it fails to import under Buck2.
 
 ## The cell chain
 

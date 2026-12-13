@@ -1,34 +1,55 @@
 # One python_test per test file.  The tests stay at their repository path (sim/tests, a package: they use
 # relative imports), so helpers.SIM_DIR and the cells/ paths built from it resolve inside the link tree;
-# the simulator itself is at the top level (//sim:sim, base_module = "").
+# the simulator itself is at the top level (base_module = "" in sim/BUCK).
 #
 # cells/: a test depends on //cells:cells (the Python: it loads cells/*.py by path) only if it loads one, and on
 # //cells:src_<cell> for each cells/<cell>.asm it opens, so editing one .asm reaches only the tests that read it.
 # The lib_test_* libraries import only names and path strings from their test files, so they carry no cells/.
 #
-# sim/: every test gets //sim:sim; SIM_EXTRA adds the sim modules outside it (see sim/BUCK) that a test imports.
+# sim/: a test in NARROW (with the lib_test_* it imports) loads only engine, cells_ref and bots, and gets just those,
+# so editing run, experiments, policies, ... does not reach it.  Every other test gets //sim:sim; SIM_EXTRA adds the
+# sim modules outside it (see sim/BUCK) that a test imports.  A test that starts importing more leaves NARROW.
 #
 # needs-data: the test reads the local data/ pulls (pull2..pull5), which are not in the repository.  Leave
 # these out with `buck2 test //sim/... --exclude needs-data`.  Only test_reference_data and test_batch_data carry
 # it: test_batch's data-free tests stay in test_batch.py, unlabelled.
 
-COMMON = [
+NARROW = [
+    "test_armed_children",
+    "test_bane2",
+    "test_bane3",
+    "test_bots",
+    "test_cells_ref",
+    "test_conviction",
+    "test_engine_ext",
+    "test_misfortune",
+    "test_misfortune2",
+    "test_penalty",
+    "test_races",
+    "test_rules",
+    "test_vex_emu",
+]
+
+BASE = [
     ":helpers",
-    "//sim:sim",
     "//third-party/python:coverage",     # for the runner's --collect-coverage
 ]
+
+NARROW_DEPS = BASE + ["//sim:bots", "//sim:cells_ref"]
+
+COMMON = BASE + ["//sim:sim"]
 
 # Test modules that other test modules import (from .test_bane2 import View, ...).
 python_library(
     name = "helpers",
     srcs = ["__init__.py", "helpers.py"],
-    deps = ["//sim:sim"],
+    deps = ["//sim:engine"],
 )
 
 python_library(
     name = "lib_test_bane2",
     srcs = ["test_bane2.py"],
-    deps = COMMON,
+    deps = NARROW_DEPS,
 )
 
 python_library(
@@ -40,7 +61,7 @@ python_library(
 python_library(
     name = "lib_test_misfortune",
     srcs = ["test_misfortune.py"],
-    deps = COMMON + [":lib_test_bane2"],
+    deps = NARROW_DEPS + [":lib_test_bane2"],
 )
 
 python_library(
@@ -93,6 +114,10 @@ TESTS = {
     "test_vex_emu": ([], [], []),
 }
 
+_STALE = [n for n in NARROW if n not in TESTS]
+
+_STALE and fail("sim/tests/BUCK: NARROW names a test not in TESTS: " + ", ".join(_STALE))
+
 SIM_EXTRA = {
     "test_batch": ["//sim:batch"],
     "test_dysphoria_bench": ["//sim:dysphoria_bench"],
@@ -105,7 +130,7 @@ SIM_EXTRA = {
     python_test(
         name = name,
         srcs = [name + ".py"],
-        deps = COMMON + extra + SIM_EXTRA.get(name, []) + (
+        deps = (NARROW_DEPS if name in NARROW else COMMON) + extra + SIM_EXTRA.get(name, []) + (
             [] if cells == None else ["//cells:cells"] + ["//cells:src_" + c for c in cells]
         ),
         labels = labels,

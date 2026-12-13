@@ -7,6 +7,7 @@ python_test(
     deps = [
         "//cells:cells",
         "//sim:batch",
+        "//sim:bots",
         "//sim:cells_ref",
         "//sim:dysphoria_bench",
         "//sim:engine",

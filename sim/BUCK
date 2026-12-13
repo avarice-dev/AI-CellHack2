@@ -6,14 +6,16 @@
 #   engine            the rules engine; it imports no other sim module.
 #   cells_ref         the reference cells (engine only): all that cells/*.py import, besides misfortune_dump, so
 #                     editing the rest of the simulator does not reach the cell chains.
-#   sim               the library every sim test uses (it exports engine and cells_ref).  run, experiments,
-#                     treadmill and validate import each other, and policies loads rivals by name
+#   bots              the scripted opponents (engine only): with engine and cells_ref, all that 13 sim tests
+#                     load, so editing the rest of the simulator does not reach them (NARROW in tests/BUCK).
+#   sim               the library the other sim tests use (it exports engine, cells_ref and bots).  run,
+#                     experiments, treadmill and validate import each other, and policies loads rivals by name
 #                     (POLICY_MODULES), so they share a target.
 #   <module>          a module that only some tests (or cells/check_cells.py) import, on top of :sim.
 #   scripts           runner and research scripts nothing imports: no test reaches them, only the mypy
 #                     ratchet (//tools/typecheck), which must list every target here.
 #
-# A new sim/*.py goes in one of these lists; loading this file fails while one is missing.
+# A new sim/*.py goes in one of these targets; loading this file fails while one is missing.
 
 python_library(
     name = "engine",
@@ -30,8 +32,15 @@ python_library(
     visibility = ["PUBLIC"],
 )
 
+python_library(
+    name = "bots",
+    srcs = ["bots.py"],
+    base_module = "",
+    deps = [":engine"],
+    visibility = ["PUBLIC"],
+)
+
 SIM = [
-    "bots.py",
     "experiments.py",
     "policies.py",
     "rivals.py",
@@ -45,6 +54,7 @@ python_library(
     srcs = SIM,
     base_module = "",
     deps = [
+        ":bots",
         ":cells_ref",
         ":engine",
     ],
@@ -81,7 +91,7 @@ SCRIPTS = [
 ]
 
 # Every sim/*.py must be in a target, or the typecheck stops seeing it: fail at load time instead.
-_UNLISTED = [f for f in glob(["*.py"]) if f not in ["engine.py", "cells_ref.py"] + SIM + SCRIPTS + [m + ".py" for m in MODULES]]
+_UNLISTED = [f for f in glob(["*.py"]) if f not in ["engine.py", "cells_ref.py", "bots.py"] + SIM + SCRIPTS + [m + ".py" for m in MODULES]]
 
 _UNLISTED and fail("sim/BUCK: add to a target (SIM, MODULES or SCRIPTS): " + ", ".join(_UNLISTED))
 
