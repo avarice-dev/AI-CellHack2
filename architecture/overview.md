@@ -109,8 +109,9 @@ flowchart LR
 3. [cell-assembly.md](cell-assembly.md), for the x86-64 instructions in the cells and why each was chosen.
 4. [simulator.md](simulator.md), for how the simulator works and how far to trust it.
 5. [data-pulls.md](data-pulls.md), for where game data came from and which parts are local only.
-6. [ladder-data-2-2026-11-08.md](../docs/evidence/ladder-data-2-2026-11-08.md), the main ladder-match study.
-7. [docs/archive/README.md](../docs/archive/README.md) (and [docs/archive/designs.md](../docs/archive/designs.md)), for the historical design rounds, reviews, and briefs.
+6. [build-and-test.md](build-and-test.md), for the Buck2 targets, test labels, and type-check ratchet.
+7. [ladder-data-2-2026-11-08.md](../docs/evidence/ladder-data-2-2026-11-08.md), the main ladder-match study.
+8. [docs/archive/README.md](../docs/archive/README.md) (and [docs/archive/designs.md](../docs/archive/designs.md)), for the historical design rounds, reviews, and briefs.
 
 ## Repository layout
 

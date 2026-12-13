@@ -23,6 +23,7 @@ Start with the canonical architecture documents:
 - [Cell assembly](architecture/cell-assembly.md): x86-64 instructions used in the cells and why each decision is written that way.
 - [Simulator](architecture/simulator.md): how the Python simulator models the rules and how far to trust it (see also [sim/README.md](sim/README.md)).
 - [Data pulls and replay tools](architecture/data-pulls.md): how game data was collected and decoded, and what stays local.
+- [Build and test with Buck2](architecture/build-and-test.md): the Buck2 targets, test labels, cell chain, type-check ratchet, and coverage.
 
 Historical records and evidence:
 
@@ -38,6 +39,7 @@ Historical records and evidence:
 | `sim/` | Python simulator, batch runners, and unit tests in `sim/tests/`; output goes to `sim/out/` (git-ignored). See [sim/README.md](sim/README.md). |
 | `tools/` | Replay tools (`tools/replay/`, see [data-pulls.md](architecture/data-pulls.md#tools)), opening search (`tools/search/`), and tool tests (`tools/tests/`). |
 | `docs/` | Official game rules (PDF), `cellhack.inc` (interface version 4, ruleset version 9), five open bots in `docs/bots/`, `docs/cell_names.txt`, `docs/evidence/`, and `docs/archive/`. |
+| `BUCK`, `*/BUCK`, `.buckconfig`, `platforms/`, `toolchains/`, `third-party/` | Buck2 build and test setup. See [build-and-test.md](architecture/build-and-test.md). |
 | `data/` | **Local only, not in the repository.** See below. |
 
 ## What is local only
@@ -70,4 +72,10 @@ Run these commands from the repository root. `uv run` provides Python 3.12.16, p
    ```
    Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests, which read the NASM outputs in `cells/build/`, so run `cells/check.sh --only dogma,dysphoria` first: `uv run python cells/test_dogma.py`, `uv run python cells/test_gen_dysphoria.py -v`, and `uv run python cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
 
-4. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Each tool in `tools/replay/` requires `--pull <pull>`.
+4. **Buck2** (optional; runs each test file as its own cached target, plus the cell chain and the type check):
+   ```bash
+   buck2 test //tools/... //third-party/... //sim/... --exclude needs-data
+   ```
+   Labels, the cell chain and coverage are in [build-and-test.md](architecture/build-and-test.md).
+
+5. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Each tool in `tools/replay/` requires `--pull <pull>`.
