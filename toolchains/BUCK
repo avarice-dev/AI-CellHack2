@@ -1,4 +1,4 @@
-# The toolchains cellhack2 builds with.  Python is uv's interpreter at the version pyproject.toml pins
+# The toolchains cellhack2 builds with.  Python is uv's interpreter at the version .python-version pins
 # (see python.sh); third-party packages come from //third-party/python, not from uv's .venv.
 
 load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
@@ -11,7 +11,7 @@ load("@prelude//toolchains:zip_file.bzl", "zip_file_toolchain")
 command_alias(
     name = "uv_python",
     exe = "python.sh",
-    env = {"UV_PYTHON_PYPROJECT": "$(location root//:pyproject.toml)"},
+    env = {"UV_PYTHON_VERSION_FILE": "$(location root//:python_version)"},
     visibility = ["PUBLIC"],
 )
 

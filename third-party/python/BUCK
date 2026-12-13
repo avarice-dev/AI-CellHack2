@@ -117,3 +117,9 @@ python_test(
         ":unicorn",
     ],
 )
+
+python_test(
+    name = "test_python_pin",
+    srcs = ["test_python_pin.py"],
+    deps = ["//:python_pins"],
+)
