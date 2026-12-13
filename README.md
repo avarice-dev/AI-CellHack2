@@ -52,25 +52,22 @@ Run these commands from the repository root (Python 3.12+ recommended; the simul
 
 1. **Unit tests:**
    ```bash
-   (cd sim && python -m unittest)
-   python -m unittest discover -s tools/tests
+   (cd sim && uv run python -m unittest)
+   uv run python -m unittest discover -s tools/tests
    ```
    *(In a clean clone, 10 of 11 tests in `sim/tests/test_reference_data.py` and `test_batch.py`'s `test_validate_set_on_two_matches` fail without `data/`; all other simulator and tool tests pass.)*
 
 2. **Simulator batch:**
    ```bash
-   cd sim && python batch.py --set rivals
+   cd sim && uv run python batch.py --set rivals
    ```
    Plays 24 games (~12–15 minutes; add `--seeds 1` for ~1 minute) and writes results to `sim/out/`.
 
-3. **Build and check a cell** (Linux or WSL with NASM; Unicorn in a venv is optional for emulation checks; known working versions: NASM 3.01, Unicorn 2.1.4, Python 3.12/3.14):
+3. **Build and check a cell** (Linux or WSL with NASM; Unicorn via `uv run` for emulation checks; known working versions: NASM 3.01, Unicorn 2.1.4, Python 3.12 managed by uv):
    ```bash
-   python3 -m venv .venv-checker
-   . .venv-checker/bin/activate
-   pip install -r requirements-checker.txt
-   python3 cells/gen_misfortune2.py      # writes cells/misfortune2.asm (Misfortune v3)
-   python3 cells/check_cells.py --only misfortune2
+   uv run python cells/gen_misfortune2.py      # writes cells/misfortune2.asm (Misfortune v3)
+   uv run python cells/check_cells.py --only misfortune2
    ```
-   Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests (also NASM and Unicorn): `python3 cells/test_dogma.py`, `python3 cells/test_gen_dysphoria.py -v`, and `python3 cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
+   Omit `--only` to check all cells when `docs/cellhack.inc` or `check_cells.py` changes. The newest cells have their own tests (also NASM and Unicorn): `uv run python cells/test_dogma.py`, `uv run python cells/test_gen_dysphoria.py -v`, and `uv run python cells/test_check_dysphoria.py -v`. The shelved VEX cells (`woe`, `conceit`, `endemic`) always fail as expected (`ALL OTHER CHECKS PASSED`, exit code 0); any other failure exits with code 1.
 
 4. **Replay tools:** Replays are not in the repository. See "Doing your own pull" in [data-pulls.md](architecture/data-pulls.md). Each tool in `tools/replay/` requires `--pull <pull>`.

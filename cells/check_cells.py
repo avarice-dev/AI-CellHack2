@@ -2,9 +2,9 @@
 Python reference in Unicorn.  Run inside WSL (needs nasm; Unicorn optional):
 
     cd <repo root, as seen from WSL>
-    python3 cells/check_cells.py           # assemble + static checks (+ diff if unicorn is importable)
+    uv run python cells/check_cells.py    # assemble + static checks (+ diff if unicorn is importable)
 
-(Unicorn: `pip install -r requirements-checker.txt` in a virtual environment; see README.md.)  The shelved VEX cells
+(Unicorn: declared in `pyproject.toml`, run via `uv run`; see README.md.)  The shelved VEX cells
 (EXPECTED_FAIL: woe, conceit, endemic) are reported as expected failures; the exit code is 0 when only they fail.
 
 For each cells/*.asm and cells/calib/*.asm a temp copy is built as
