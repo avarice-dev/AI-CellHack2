@@ -17,11 +17,13 @@ dev = [
 ]
 
 # Coverage under Buck2 (buck2 test ... -- --test-arg=--collect-coverage): every test process runs from the
-# repository root, so each needs its own data file (parallel) in a git-ignored folder.
+# repository root and writes its own data file (parallel).  Buck2's tests override data_file with
+# COVERAGE_FILE, one folder per target (tools/coverage/defs.bzl); tools/coverage/report.py combines them.
 [tool.coverage.run]
 parallel = true
 data_file = "buck-out/coverage/.coverage"
 
-# The runner writes an HTML report (one per test process; run one target at a time to read it).
+# The runner also writes an HTML report after each test process (the last one wins; the combined report is
+# buck-out/coverage/combined/html).
 [tool.coverage.html]
 directory = "buck-out/coverage/html"

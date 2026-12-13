@@ -1,3 +1,5 @@
+load("//tools/coverage:defs.bzl", "python_test")
+
 # One python_test per test file.  The tests stay at their repository path (sim/tests, a package: they use
 # relative imports), so helpers.SIM_DIR and the cells/ paths built from it resolve inside the link tree;
 # the simulator itself is at the top level (base_module = "" in sim/BUCK).
@@ -31,10 +33,7 @@ NARROW = [
     "test_vex_emu",
 ]
 
-BASE = [
-    ":helpers",
-    "//third-party/python:coverage",     # for the runner's --collect-coverage
-]
+BASE = [":helpers"]                      # coverage comes with python_test (tools/coverage/defs.bzl)
 
 NARROW_DEPS = BASE + ["//sim:bots", "//sim:cells_ref"]
 

@@ -3,7 +3,7 @@ package uv run installs (the project's dependencies and dev group, and theirs) h
 one of that package's wheels in uv.lock, with uv.lock's sha256, and a prebuilt_python_library whose deps are
 the package's uv.lock dependencies; and BUCK holds no wheel uv.lock does not list.
 
-BUCK is plain Python syntax, so it is run with stand-ins for its rules that record their arguments.  uv.lock
+BUCK is plain Python syntax, so it is run with stand-ins for load() and its rules, which record their arguments.  uv.lock
 (a //:uv_lock resource) is at the root of the test's link tree, BUCK beside this file."""
 
 import os
@@ -46,7 +46,9 @@ def read_buck():
 
     with open(os.path.join(HERE, 'BUCK')) as f:
         source = f.read()
-    exec(compile(source, 'third-party/python/BUCK', 'exec'), {kind: rule(kind) for kind in rules})
+    stand_ins = {kind: rule(kind) for kind in rules}
+    stand_ins['load'] = lambda *args: None          # load("//tools/coverage:defs.bzl", "python_test")
+    exec(compile(source, 'third-party/python/BUCK', 'exec'), stand_ins)
     wheels = {name.removesuffix('.whl'): kw for name, kw in rules['http_file'].items()}
     return wheels, rules['prebuilt_python_library']
 

@@ -1,37 +1,37 @@
+load("//tools/coverage:defs.bzl", "python_test")
+
 # One python_test per test file.  The tests find the repository from their own location, so every file
 # they read must be in their link tree at its repository path: that is what the deps provide.
-# Each test also gets coverage, for the runner's --collect-coverage.
-
-COV = "//third-party/python:coverage"
+# Each test also gets coverage, from python_test (tools/coverage/defs.bzl).
 
 python_test(
     name = "test_check_cells",
     srcs = ["test_check_cells.py"],
-    deps = ["//cells:py_check_cells", COV],
+    deps = ["//cells:py_check_cells"],
 )
 
 python_test(
     name = "test_fresh_clone",
     srcs = ["test_fresh_clone.py"],
-    deps = [":replay_tools_tree", "//tools/replay:replay", COV],
+    deps = [":replay_tools_tree", "//tools/replay:replay"],
 )
 
 python_test(
     name = "test_opening_search",
     srcs = ["test_opening_search.py"],
-    deps = ["//tools/search:search", COV],
+    deps = ["//tools/search:search"],
 )
 
 python_test(
     name = "test_pull_script",
     srcs = ["test_pull_script.py"],
-    deps = ["//tools/replay:replay", COV],
+    deps = ["//tools/replay:replay"],
 )
 
 python_test(
     name = "test_replay_tools",
     srcs = ["test_replay_tools.py"],
-    deps = ["//tools/replay:replay", COV],
+    deps = ["//tools/replay:replay"],
 )
 
 # test_review.py imports Tree, and test_fresh_clone.py run_script, from test_replay_tools.py.
@@ -46,6 +46,5 @@ python_test(
     deps = [
         ":replay_tools_tree",
         "//tools/replay:replay",
-        COV,
     ],
 )

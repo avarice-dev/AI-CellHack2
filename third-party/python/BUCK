@@ -1,3 +1,5 @@
+load("//tools/coverage:defs.bzl", "python_test")
+
 # Third-party Python packages, one prebuilt_python_library per uv.lock package.  Each wheel is the
 # Linux x86-64 one for Python 3.12 that uv.lock lists, with uv.lock's URL and sha256: when uv.lock
 # changes, update these by hand to match.

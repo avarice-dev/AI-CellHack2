@@ -1,3 +1,5 @@
+load("//tools/coverage:defs.bzl", "python_test")
+
 # The cells, built and checked in Buck2 the same way cells/check.sh does it (see check_cells.py):
 #
 #   src_<cell>    py_lib    the committed <cell>.asm (calib/<probe>.asm) as a resource: depend on exactly the

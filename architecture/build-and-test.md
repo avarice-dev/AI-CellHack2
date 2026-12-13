@@ -14,8 +14,9 @@ buck2 test //tools/typecheck:typecheck              # the mypy ratchet alone
 # which tests an edit reaches
 buck2 cquery "kind('_test', rdeps(//..., owner(sim/engine.py)))"
 
-# coverage of one target (HTML in buck-out/coverage/html)
-buck2 test //tools/tests:test_replay_tools -- --test-arg=--collect-coverage
+# coverage: run the tests with it, then combine every target's data into one report
+buck2 test //tools/... -- --test-arg=--collect-coverage
+uv run python tools/coverage/report.py               # per-package table; HTML in buck-out/coverage/combined/html
 ```
 
 The full cell chain is slow: each `check_<cell>` runs Unicorn sweeps that take minutes (Schism's about 1.5 minutes on one core). Run a single cell's chain with `buck2 test //cells:check_<cell>`.
@@ -42,7 +43,7 @@ Three labels leave out tests that need something a machine may not have.
 | `BUCK` (root), `docs/BUCK` | `.python-version` (the Python pin), `pyproject.toml` and `uv.lock` (for the `third-party/` tests), and `docs/cellhack.inc` as build inputs. |
 | `sim/BUCK`, `sim/tests/BUCK` | The simulator targets and one `python_test` per test file (below). |
 | `cells/BUCK` | The cell chain (below) and the three cell test scripts. |
-| `tools/*/BUCK` | The replay tools, the opening search, their tests and the type check. |
+| `tools/*/BUCK` | The replay tools, the opening search, their tests and the type check. `tools/coverage/` holds the `python_test` macro every Python test uses and the coverage report step (below). |
 
 ## Simulator targets
 
@@ -90,4 +91,14 @@ The Python is one library per module (`//cells:py_<module>`), each depending on 
 
 ## Coverage
 
-`-- --test-arg=--collect-coverage` makes the test runner measure the code its test process runs, with the settings in `pyproject.toml` (`[tool.coverage.*]`). Each test process writes its own data file to `buck-out/coverage/`, and the runner writes the HTML report to `buck-out/coverage/html` after each process, so run one target at a time to read that target's numbers. Code a test runs in a subprocess is not measured; the tools tests run the replay scripts in their own process for that reason (`run_script` in `tools/tests/test_replay_tools.py`).
+`-- --test-arg=--collect-coverage` makes the test runner measure the code its test process runs. Every `python_test` comes from `tools/coverage/defs.bzl`, which adds the coverage package and points `COVERAGE_FILE` at the target's own folder, `buck-out/coverage/data/<package>/<target>/`: the runner erases every data file in its folder when it starts, so tests sharing one folder would delete each other's data. A new `BUCK` file with Python tests loads `python_test` from there.
+
+```bash
+rm -rf buck-out/coverage                        # optional: start from no data
+buck2 test //tools/... //sim/... --exclude needs-data -- --test-arg=--collect-coverage
+uv run python tools/coverage/report.py
+```
+
+`tools/coverage/report.py` combines every target's data (it keeps the originals) and prints one table for this repository's code: per package (`sim/`, `cells/`, `tools/replay/`, `tools/search/`, top-level modules only, so not the tests), the modules, how many any test ran, statements, missed and percent covered; a module no test ran counts as 0%. The stdlib, the wheels and Buck2's own files are left out. The HTML report is in `buck-out/coverage/combined/html`. A target's next coverage run replaces its own data and leaves the rest, so delete `buck-out/coverage` first when the report should cover one run only. (The runner still writes a one-process report to `buck-out/coverage/html` after each test, per `pyproject.toml`.)
+
+Code a test runs in a subprocess is not measured; the tools tests run the replay scripts in their own process for that reason (`run_script` in `tools/tests/test_replay_tools.py`). The `check_<cell>` and `sync_<cell>` chains are shell tests and collect no coverage.

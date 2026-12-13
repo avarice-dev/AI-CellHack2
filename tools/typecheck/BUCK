@@ -1,3 +1,5 @@
+load("//tools/coverage:defs.bzl", "python_test")
+
 # Type-check ratchet over every python_library's sources (see test_types.py).  The baseline (baseline.txt) is 0:
 # any mypy error fails the test.
 python_test(
