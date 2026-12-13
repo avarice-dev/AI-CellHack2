@@ -7,7 +7,7 @@ COV = "//third-party/python:coverage"
 python_test(
     name = "test_check_cells",
     srcs = ["test_check_cells.py"],
-    deps = ["//cells:cells", COV],
+    deps = ["//cells:py_check_cells", COV],
 )
 
 python_test(

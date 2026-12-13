@@ -2,8 +2,9 @@
 # relative imports), so helpers.SIM_DIR and the cells/ paths built from it resolve inside the link tree;
 # the simulator itself is at the top level (base_module = "" in sim/BUCK).
 #
-# cells/: a test depends on //cells:cells (the Python: it loads cells/*.py by path) only if it loads one, and on
-# //cells:src_<cell> for each cells/<cell>.asm it opens, so editing one .asm reaches only the tests that read it.
+# cells/: a test depends on //cells:py_<module> for each cells/*.py it loads (CELLS_PY; check_cells is the checker
+# core, which brings vex_emu), and on //cells:src_<cell> for each cells/<cell>.asm it opens, so editing one
+# generator or one .asm reaches only the tests that load it.
 # The lib_test_* libraries import only names and path strings from their test files, so they carry no cells/.
 #
 # sim/: a test in NARROW (with the lib_test_* it imports) loads only engine, cells_ref and bots, and gets just those,
@@ -77,7 +78,7 @@ python_library(
 )
 
 # test file -> (test modules it imports, labels, cells it reads).  The last is None when the test touches nothing in
-# cells/; else the cells whose <cell>.asm it opens ([] when it only loads cells/*.py), and it then gets //cells:cells.
+# cells/; else the cells whose <cell>.asm it opens ([] when it only loads cells/*.py, listed in CELLS_PY).
 TESTS = {
     "test_armed_children": ([":lib_test_bane2", ":lib_test_misfortune"], [], None),
     "test_bane2": ([], [], ["bane2", "bane"]),
@@ -118,6 +119,28 @@ _STALE = [n for n in NARROW if n not in TESTS]
 
 _STALE and fail("sim/tests/BUCK: NARROW names a test not in TESTS: " + ", ".join(_STALE))
 
+# test file -> the cells/*.py modules it loads (by path or import), when its TESTS entry is not None.
+CELLS_PY = {
+    "test_bane2": ["gen_bane2"],
+    "test_bane3": ["gen_bane3", "gen_covetous"],
+    "test_cells_ref": ["gen_sprint"],
+    "test_complacency": ["check_cells", "gen_complacency"],
+    "test_contagion": ["gen_contagion", "gen_scourge"],
+    "test_conviction": ["gen_conviction"],
+    "test_covetous": ["gen_covetous"],
+    "test_depravity": ["check_cells", "gen_depravity"],
+    "test_penalty": ["gen_penalty"],
+    "test_pestilence": ["check_cells", "gen_pestilence", "gen_schism"],
+    "test_schism": ["check_cells", "gen_schism"],
+    "test_scourge": ["gen_scourge"],
+    "test_vex": ["check_cells", "gen_conceit", "gen_covetous", "gen_endemic", "gen_scourge", "gen_woe"],
+    "test_vex_emu": ["check_cells"],
+}
+
+_NO_PY = [n for n, (_, _, cells) in TESTS.items() if (cells != None) != (n in CELLS_PY)]
+
+_NO_PY and fail("sim/tests/BUCK: a test that reads cells/ needs a CELLS_PY entry (and only it): " + ", ".join(_NO_PY))
+
 SIM_EXTRA = {
     "test_batch": ["//sim:batch"],
     "test_dysphoria_bench": ["//sim:dysphoria_bench"],
@@ -131,7 +154,7 @@ SIM_EXTRA = {
         name = name,
         srcs = [name + ".py"],
         deps = (NARROW_DEPS if name in NARROW else COMMON) + extra + SIM_EXTRA.get(name, []) + (
-            [] if cells == None else ["//cells:cells"] + ["//cells:src_" + c for c in cells]
+            [] if cells == None else ["//cells:py_" + m for m in CELLS_PY[name]] + ["//cells:src_" + c for c in cells]
         ),
         labels = labels,
     )

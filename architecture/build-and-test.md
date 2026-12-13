@@ -82,6 +82,8 @@ flowchart LR
 
 Calibration probes (`cells/calib/*.asm`) are hand-written: they get emit, asm and check, not gen or sync.
 
+The Python is one library per module (`//cells:py_<module>`), each depending on the modules it imports, so an edit reaches only the chains that load it: editing `gen_famine.py` reaches Famine's sync and check (and the type check), and `docs/cellhack.inc` or `sim/cells_ref.py` reach no sync test. `gen_<cell>` runs `gen_asm_<generator>` (`gen_asm.py` plus that generator's imports), and `emit_<cell>` and `check_<cell>` run `check_cells_<cell>` (the checker core plus what that cell's check imports). Two tables in `cells/BUCK` hold the imports: `GEN_DEPS` (generator -> the generators it imports) and `CHECK_DEPS` (cell -> the modules its check imports, which `check_cells.py` loads inside each cell's branch). When a generator or a check starts importing another module, add it there; until then that cell's `sync_` or `check_` test fails with `ModuleNotFoundError`. A new `cells/*.py` goes into `GEN_DEPS` or `OTHER_PY`: loading `cells/BUCK` fails until it does. A simulator test that loads `cells/*.py` lists the modules in `CELLS_PY` in `sim/tests/BUCK`.
+
 ## Type-check ratchet
 
 `//tools/typecheck:typecheck` runs mypy over every Python library target (`sim`, `cells`, `tools/replay`, `tools/search`, one group at a time) and fails if the error count rises above `tools/typecheck/baseline.txt`. The baseline is 0, so any mypy error fails the test; fix it, with a real annotation or a code change rather than a blanket `# type: ignore`.
