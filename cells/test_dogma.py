@@ -1,7 +1,9 @@
-"""Dogma tests: static checks of cells/dogma.asm and an exhaustive Unicorn verification (run inside WSL).
+"""Dogma tests: static checks of cells/dogma.asm and an exhaustive Unicorn verification.  They read the NASM
+outputs in cells/build/: run `cells/check.sh --only dogma` first, which assembles dogma.asm, the ablation variants
+and the planted mutants (see check_cells.py for the three stages).
 
-    python3 cells/test_dogma.py             # build dogma.asm + the ablation variants, run everything
-    python3 cells/test_dogma.py --mutants   # also show planted mutants failing (every one must be caught)
+    uv run python cells/test_dogma.py             # check dogma.asm + the ablation variants
+    uv run python cells/test_dogma.py --mutants   # also show planted mutants failing (every one must be caught)
 
 Level labels: the Unicorn sections are INTEGRATION tests (the real assembled binary, real tables, the real
 cells_ref reference; only the engine around the call is simulated: stun and split inheritance are replayed by hand
@@ -15,7 +17,6 @@ import os
 import random
 import re
 import struct
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,22 +52,18 @@ class Result(object):
 
 
 def build(src, name):
-    """Assemble `src` like the server (a variant) into cells/build/<name>.bin; (blob, syms)."""
-    os.makedirs(CC.BUILD, exist_ok=True)
-    full = os.path.join(CC.BUILD, name + '.full.asm')
-    out, mp = os.path.join(CC.BUILD, name + '.bin'), os.path.join(CC.BUILD, name + '.map')
-    with open(full, 'wb') as f:
-        f.write(b'bits 64\norg 0x00100000\ndefault rel\n' + open(CC.INC, 'rb').read() + b'\n' + src.encode()
-                + ('\n[map symbols %s]\n' % mp).encode())
-    r = subprocess.run(['nasm', '-f', 'bin', '-o', out, full], capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError('nasm failed for %s:\n%s' % (name, r.stderr))
-    syms = {}
-    for line in open(mp):
-        m = re.match(r'^\s*([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)\s+(\S+)\s*$', line)
-        if m:
-            syms[m.group(3)] = int(m.group(1), 16)
-    return open(out, 'rb').read(), syms
+    """(blob, syms) of a Dogma variant assembled as cells/build/<name>.*; RuntimeError(NASM stderr) when it does not
+    assemble, check_cells.NotAssembled when the assemble stage has not run on this source."""
+    return CC.load_variant(src, name)
+
+
+def variant_units():
+    """[(unit, source)] the checks load: the ablation variants, then the planted mutants (check_cells emit)."""
+    base = D.generate()
+    out = [('dogma_' + name, D.generate(**kw)) for name, kw in VARIANTS.items()]
+    out += [('dogma_mut%02d' % i, base.replace(a, b, 1)) for i, (a, b) in enumerate(MUTANTS.values())
+            if base.count(a) >= 1]
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -528,11 +525,11 @@ MUTANTS = {
 def run_mutants(ref):
     ok_all = True
     base = D.generate()
-    for name, (a, b) in MUTANTS.items():
+    for i, (name, (a, b)) in enumerate(MUTANTS.items()):
         assert base.count(a) >= 1, 'mutant pattern missing: %s' % name
         src = base.replace(a, b, 1)
         try:
-            blob, syms = build(src, 'dogma_mut')
+            blob, syms = build(src, 'dogma_mut%02d' % i)
         except RuntimeError as ex:
             print('  mutant %-26s: does not assemble (%s)' % (name, str(ex).splitlines()[1][:60]))
             continue
@@ -553,7 +550,10 @@ if __name__ == '__main__':
     CC.fail = lambda m: (problems.append(m), print('  FAIL', m[:300]))
     path = os.path.join(HERE, 'dogma.asm')
     CC.CURRENT[0] = 'dogma'
-    blob, syms, lst = CC.assemble(path)
+    res = CC.assemble(path)
+    if res is None:                             # not assembled, stale, or NASM failed: CC.fail said which
+        sys.exit(1)
+    blob, syms, lst = res
     check_dogma(path, blob, syms, lst)
     diff_dogma(blob, syms)
     ok = True

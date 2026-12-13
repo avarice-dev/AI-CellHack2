@@ -1,8 +1,9 @@
 """Tests of cells/gen_dysphoria.py and the generated cells/dysphoria.asm (plan Task 3).  Unit tests of the
-generator text plus one integration test that assembles the committed file with NASM via cells/check_cells.py
-(which, once Task 4 lands, also runs the Dysphoria parity sweeps and mutants).
+generator text plus one integration test that runs cells/check_cells.py on the committed file's NASM outputs in
+cells/build/ (it also runs the Dysphoria parity sweeps and mutants).  Assemble first:
+`cells/check.sh --only dysphoria`.
 
-    python3 cells/test_gen_dysphoria.py -v
+    uv run python cells/test_gen_dysphoria.py -v
 """
 
 import importlib
@@ -52,7 +53,7 @@ class GenDysphoriaTest(unittest.TestCase):
     def test_assembles_within_limits_with_allowed_mnemonics(self):
         self.gen()
         self.assertTrue(os.path.exists(ASM), 'cells/dysphoria.asm has not been generated')
-        r = subprocess.run([sys.executable, os.path.join(HERE, 'check_cells.py'), '--only', 'dysphoria'],
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'check_cells.py'), 'check', '--only', 'dysphoria'],
                            cwd=ROOT, capture_output=True, text=True)
         out = r.stdout + r.stderr
         self.assertEqual(r.returncode, 0, out[-3000:])

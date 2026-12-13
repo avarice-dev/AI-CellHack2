@@ -1,8 +1,8 @@
 """Integration test of the Dysphoria block of cells/check_cells.py (plan Task 4): runs
-`check_cells.py --only dysphoria` (NASM + Unicorn: run it in the dysphoria-check image) and asserts the REQ-001 /
-REQ-007 evidence it prints.
+`check_cells.py check --only dysphoria` (Unicorn) on the NASM outputs in cells/build/ and asserts the REQ-001 /
+REQ-007 evidence it prints.  Assemble first: `cells/check.sh --only dysphoria`.
 
-    python3 cells/test_check_dysphoria.py -v
+    uv run python cells/test_check_dysphoria.py -v
 """
 
 import os
@@ -18,7 +18,7 @@ ROOT = os.path.dirname(HERE)
 class CheckDysphoriaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        r = subprocess.run([sys.executable, os.path.join(HERE, 'check_cells.py'), '--only', 'dysphoria'],
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'check_cells.py'), 'check', '--only', 'dysphoria'],
                            cwd=ROOT, capture_output=True, text=True)
         cls.code, cls.out = r.returncode, r.stdout + r.stderr
 

@@ -1,16 +1,22 @@
 """Assemble our cells exactly like the server and check them; optionally diff Sprint against the
-Python reference in Unicorn.  Run inside WSL (needs nasm; Unicorn optional):
+Python reference in Unicorn.  The check runs in three stages, and only the middle one needs NASM:
 
-    cd <repo root, as seen from WSL>
-    uv run python cells/check_cells.py    # assemble + static checks (+ diff if unicorn is importable)
+    cells/check.sh [--only NAME,...]      # all three stages, from the repo root (NASM runs in Docker)
+
+    uv run python cells/check_cells.py emit  [--only ...]   # 1. write cells/build/<unit>.full.asm + manifest.txt
+    sh cells/assemble.sh cells/build                         # 2. NASM only: .bin/.lst/.map/.err/.status per unit
+    uv run python cells/check_cells.py check [--only ...]   # 3. static checks (+ Unicorn diffs) on the outputs
 
 (Unicorn: declared in `pyproject.toml`, run via `uv run`; see README.md.)  The shelved VEX cells
 (EXPECTED_FAIL: woe, conceit, endemic) are reported as expected failures; the exit code is 0 when only they fail.
 
-For each cells/*.asm and cells/calib/*.asm a temp copy is built as
-    bits 64 / org 0x00100000 / default rel / <docs/cellhack.inc> / <the source> / [map symbols ...]
-(the map line exists only in the temp copy) and assembled with `nasm -f bin -l`.  Outputs (bin, listing,
-map) go to cells/build/ (git-ignored).
+A unit is one input to NASM.  For each cells/*.asm and cells/calib/*.asm the emit stage writes
+    bits 64 / org 0x00100000 / default rel / <docs/cellhack.inc> / <the source> / [map symbols <unit>.map]
+(the map line exists only in this copy) to cells/build/ (git-ignored).  It also writes the units the checks
+build from generated variants: the VEX self-test, the Dysphoria planted mutants, and the Dogma ablation
+variants and mutants.  The assemble stage runs `nasm -f bin -l` on every unit in manifest.txt and records the
+exit code and the SHA-256 of the input it assembled.  The check stage rebuilds each unit's text in memory and
+refuses outputs whose input differs (stale build), so the bytes it checks always belong to the current source.
 
 Checks: source <= 64 KB, binary <= CODE_MAX; the source has no org/bits/section/%include; for sprint:
 SSE constants 16-byte aligned, no 0xCC byte inside fight_tbl/split_tbl, every fight_tbl entry points at
@@ -35,11 +41,11 @@ instructions in ALLOWED: Unicorn runs popcnt, SSSE3, SSE4.x and BMI, but the sit
 alone would not catch them.  A calibration cell that faults in Unicorn (l_avx2: ymm) is reported, not fatal.
 """
 
+import hashlib
 import itertools
 import os
 import re
 import struct
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -123,7 +129,60 @@ def fail(msg):
     print('  FAIL', msg)
 
 
+HEADER = b'bits 64\norg 0x00100000\ndefault rel\n'
+MANIFEST = os.path.join(BUILD, 'manifest.txt')
+
+
+class NotAssembled(Exception):
+    """A unit's NASM outputs are missing or belong to another input: run the emit and assemble stages."""
+
+
+def full_source(src, unit):
+    """The text NASM assembles for one unit: the server's header and include, the source, a symbol map line.
+    The docs print `org CODE_BASE` before the constants, but NASM rejects that order ("symbol `CODE_BASE' not
+    defined before use"), so the server must use the literal; we do the same."""
+    if isinstance(src, str):
+        src = src.encode()
+    return HEADER + open(INC, 'rb').read() + b'\n' + src + ('\n[map symbols %s.map]\n' % unit).encode()
+
+
+def unit_path(unit, ext):
+    return os.path.join(BUILD, unit + ext)
+
+
+def load_unit(unit, full):
+    """The assemble stage's result for `unit`, whose input must be `full`: (exit code, NASM stderr, blob, syms,
+    listing path); blob and syms are None when NASM failed.  Raises NotAssembled on a missing or stale unit."""
+    hint = 'run cells/check.sh, or check_cells.py emit + cells/assemble.sh'
+    try:
+        rc, sha = open(unit_path(unit, '.status')).read().split()
+    except (OSError, ValueError):
+        raise NotAssembled('%s: not assembled (%s)' % (unit, hint))
+    if sha != hashlib.sha256(full).hexdigest():
+        raise NotAssembled('%s: assembled from a different input (stale build; %s)' % (unit, hint))
+    err = open(unit_path(unit, '.err')).read()
+    if int(rc):
+        return int(rc), err, None, None, unit_path(unit, '.lst')
+    blob = open(unit_path(unit, '.bin'), 'rb').read()
+    syms = {}
+    for line in open(unit_path(unit, '.map')):
+        m = re.match(r'^\s*([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)\s+(\S+)\s*$', line)
+        if m:
+            syms[m.group(3)] = int(m.group(1), 16)
+    return 0, err, blob, syms, unit_path(unit, '.lst')
+
+
+def load_variant(src, unit):
+    """(blob, syms) of a generated variant, assembled under the name `unit`; RuntimeError(NASM stderr) when it
+    does not assemble (for a planted mutant that is a catch)."""
+    rc, err, blob, syms, _ = load_unit(unit, full_source(src, unit))
+    if rc:
+        raise RuntimeError(err)
+    return blob, syms
+
+
 def assemble(src_path):
+    """Source checks of one cell, then its assembled outputs: (blob, syms, listing path), or None."""
     name = os.path.splitext(os.path.basename(src_path))[0]
     src = open(src_path, 'rb').read()
     print('%s: source %d bytes' % (os.path.relpath(src_path, ROOT), len(src)))
@@ -133,32 +192,19 @@ def assemble(src_path):
         code = line.split(';', 1)[0].strip().lower()
         if re.match(r'^(\[?\s*)(org|bits|section|%include|segment)\b', code):
             fail('%s contains a forbidden directive: %r' % (name, line))
-    os.makedirs(BUILD, exist_ok=True)
-    tmp = os.path.join(BUILD, name + '.full.asm')
-    out, lst, mp = (os.path.join(BUILD, name + ext) for ext in ('.bin', '.lst', '.map'))
-    with open(tmp, 'wb') as f:
-        # The docs print `org CODE_BASE` before the constants, but NASM rejects that order ("symbol
-        # `CODE_BASE' not defined before use"), so the server must use the literal; we do the same.
-        f.write(b'bits 64\norg 0x00100000\ndefault rel\n')
-        f.write(open(INC, 'rb').read())
-        f.write(b'\n')
-        f.write(src)
-        f.write(('\n[map symbols %s]\n' % mp).encode())
-    r = subprocess.run(['nasm', '-f', 'bin', '-o', out, '-l', lst, tmp], capture_output=True, text=True)
-    if r.returncode:
-        fail('%s: nasm failed:\n%s' % (name, r.stderr))
+    try:
+        rc, err, blob, syms, lst = load_unit(name, full_source(src, name))
+    except NotAssembled as ex:
+        fail(str(ex))
         return None
-    if r.stderr.strip():
-        print('  nasm warnings:', r.stderr.strip())
-    blob = open(out, 'rb').read()
+    if rc:
+        fail('%s: nasm failed:\n%s' % (name, err))
+        return None
+    if err.strip():
+        print('  nasm warnings:', err.strip())
     print('  binary %d bytes' % len(blob))
     if len(blob) > CODE_MAX:
         fail('%s binary over CODE_MAX' % name)
-    syms = {}
-    for line in open(mp):
-        m = re.match(r'^\s*([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)\s+(\S+)\s*$', line)
-        if m:
-            syms[m.group(3)] = int(m.group(1), 16)
     return blob, syms, lst
 
 
@@ -629,11 +675,7 @@ VEX_SELFTEST = '''	movdqu		xmm3, [rdi + 64]		; src1: view energies 0..15
 def vex_selftest():
     """Run a 5-instruction VEX program through Runner: the site's semantics (calib-s: first source ignored, old
     destination compared), unaligned operand, count."""
-    path = os.path.join(BUILD, 'vex_selftest.asm')
-    os.makedirs(BUILD, exist_ok=True)
-    with open(path, 'w') as f:
-        f.write(VEX_SELFTEST)
-    blob = assemble(path)[0]
+    blob = load_variant(VEX_SELFTEST, 'vex_selftest')[0]
     view = bytearray(128)
     view[64:80] = bytes([2, 0, 2, 0, 1, 1, 2, 2] + [0] * 8)
     view[96:112] = bytes([2, 9] * 8)
@@ -1921,30 +1963,28 @@ DYSPHORIA_MUTANTS = (                       # (name, source transform); every on
 )
 
 
-def _build_variant(src, name):
-    """Assemble a variant like assemble() but silently: (blob) or raise RuntimeError."""
-    os.makedirs(BUILD, exist_ok=True)
-    full, out = os.path.join(BUILD, name + '.full.asm'), os.path.join(BUILD, name + '.bin')
-    with open(full, 'wb') as f:
-        f.write(b'bits 64\norg 0x00100000\ndefault rel\n' + open(INC, 'rb').read() + b'\n' + src.encode())
-    r = subprocess.run(['nasm', '-f', 'bin', '-o', out, full], capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(r.stderr)
-    return open(out, 'rb').read()
+def dysphoria_mutant_units():
+    """[(unit, source)] of the planted mutants that change the generated source (see mutants_dysphoria)."""
+    import gen_dysphoria as D
+    base = D.generate()
+    return [('dysphoria_mut%02d' % i, src) for i, src in enumerate(mut(D, base) for _, mut in DYSPHORIA_MUTANTS)
+            if src != base]
 
 
 def mutants_dysphoria():
     """REQ-007: each planted mutant must assemble-fail, fault, or produce >= 1 Unicorn mismatch."""
     import gen_dysphoria as D
     base = D.generate()
-    for name, mut in DYSPHORIA_MUTANTS:
+    for i, (name, mut) in enumerate(DYSPHORIA_MUTANTS):
         src = mut(D, base)
         if src == base:
             fail('dysphoria mutant %r: pattern not found (generator changed?)' % name)
             continue
         try:
-            _, mism = diff_dysphoria(_build_variant(src, 'dysphoria_mut'), n_per=20, quiet=True)
+            _, mism = diff_dysphoria(load_variant(src, 'dysphoria_mut%02d' % i)[0], n_per=20, quiet=True)
             caught, detail = mism > 0, '%d mismatches' % mism
+        except NotAssembled:
+            raise
         except Exception as ex:                       # assemble failure or Unicorn fault: also a catch
             caught, detail = True, 'raised %s' % type(ex).__name__
         print('  mutant %-34s: %s (%s)' % (name, 'CAUGHT' if caught else 'NOT CAUGHT', detail))
@@ -1952,24 +1992,68 @@ def mutants_dysphoria():
             fail('dysphoria planted mutant %r was not caught' % name)
 
 
-def main():
+def select_files(only):
+    """The cell sources to check: every cells/*.asm and cells/calib/*.asm, or the basenames in `only`."""
     files = sorted(os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith('.asm'))
     files += sorted(os.path.join(HERE, 'calib', f) for f in os.listdir(os.path.join(HERE, 'calib'))
                     if f.endswith('.asm'))
-    import argparse
-    ap = argparse.ArgumentParser(description='Check cells (default: all).')
-    ap.add_argument('--only', action='append', default=[], metavar='NAME',
-                    help='check only these cells (comma-separated or repeated; basename without .asm)')
-    ap.add_argument('--all', action='store_true', help='check every cell (the default)')
-    opts = ap.parse_args()
-    only = [n.strip() for a in opts.only for n in a.split(',') if n.strip()]
-    if only and not opts.all:
+    if only:
         avail = {os.path.splitext(os.path.basename(p))[0] for p in files}
         bad_names = [n for n in only if n not in avail]
         if bad_names:
             print('unknown cell(s): %s\navailable: %s' % (', '.join(bad_names), ', '.join(sorted(avail))))
             sys.exit(2)
         files = [p for p in files if os.path.splitext(os.path.basename(p))[0] in only]
+    return files
+
+
+def units(files):
+    """[(unit, full NASM input)] for these cells plus the generated variants their checks load."""
+    out = []
+    for p in files:
+        name = os.path.splitext(os.path.basename(p))[0]
+        out.append((name, full_source(open(p, 'rb').read(), name)))
+    names = {os.path.splitext(os.path.basename(p))[0] for p in files}
+    extra = []
+    if names & set(VEX_OF):
+        extra.append(('vex_selftest', VEX_SELFTEST))
+    if 'dysphoria' in names:
+        extra += dysphoria_mutant_units()
+    if 'dogma' in names:
+        import test_dogma
+        extra += test_dogma.variant_units()
+    return out + [(u, full_source(src, u)) for u, src in extra]
+
+
+def emit(files):
+    """Stage 1: write each unit's NASM input to cells/build/ and list the units in manifest.txt."""
+    os.makedirs(BUILD, exist_ok=True)
+    todo = units(files)
+    for unit, full in todo:
+        path = unit_path(unit, '.full.asm')
+        if not os.path.exists(path) or open(path, 'rb').read() != full:
+            with open(path, 'wb') as f:
+                f.write(full)
+    with open(MANIFEST, 'w', newline='\n') as f:
+        f.write(''.join(u + '\n' for u, _ in todo))
+    print('emitted %d unit(s) to %s' % (len(todo), os.path.relpath(MANIFEST, ROOT)))
+    return 0
+
+
+def main():
+    import argparse
+    ap = argparse.ArgumentParser(description='Check cells (default: all).  Stages: emit, then cells/assemble.sh '
+                                             '(NASM), then check; cells/check.sh runs all three.')
+    ap.add_argument('stage', nargs='?', choices=('emit', 'check'), default='check',
+                    help='emit: write the NASM inputs; check: check the assembled outputs (default)')
+    ap.add_argument('--only', action='append', default=[], metavar='NAME',
+                    help='check only these cells (comma-separated or repeated; basename without .asm)')
+    ap.add_argument('--all', action='store_true', help='check every cell (the default)')
+    opts = ap.parse_args()
+    only = [n.strip() for a in opts.only for n in a.split(',') if n.strip()]
+    files = select_files([] if opts.all else only)
+    if opts.stage == 'emit':
+        return emit(files)
     try:
         import unicorn  # noqa: F401
         have_uc = True
@@ -2219,4 +2303,8 @@ def verdict(probs):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except NotAssembled as ex:          # a variant a check needs (VEX self-test, mutants, ablations) is missing
+        print('\nFAIL %s\n1 PROBLEM(S): the check stage needs the emit and assemble stages first' % ex)
+        sys.exit(1)
