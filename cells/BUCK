@@ -73,6 +73,7 @@ SRC.update({name: "calib/" + name + ".asm" for name in CALIB})
     python_library(
         name = "src_" + name,
         resources = [path],
+        visibility = ["PUBLIC"],
     )
     for name, path in SRC.items()
 ]
