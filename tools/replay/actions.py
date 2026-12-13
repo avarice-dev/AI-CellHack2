@@ -9,9 +9,9 @@ several), so 'split' is an upper bound. Event order is turn order; 'bitten first
 """
 import gzip, os, struct, sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulls as P  # noqa: E402
+ROOT = P.ROOT
 PULL = REP = None   # set by main() from --pull
 DIRS = ((0, -1), (1, 0), (0, 1), (-1, 0))   # U R D L
 DN = 'URDL'

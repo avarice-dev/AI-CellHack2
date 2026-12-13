@@ -1,7 +1,7 @@
 """tools/replay/review.py on a three-tick replay small enough to count by hand.
 
-e2e: the real script runs as a subprocess (`python -I`) in a temporary tree with the repository layout; only the
-replay and names.json are made up.  The expected numbers are counted by hand from the definitions in review.py's
+Integration: the real script runs in this process (test_replay_tools.run_script) on a temporary data folder; only
+the replay and names.json are made up.  The expected numbers are counted by hand from the definitions in review.py's
 docstring, not taken from its output.
 Run from the repo root:  python -m unittest discover -s tools/tests
 """

@@ -17,9 +17,9 @@ import os
 import struct
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulls as P  # noqa: E402
+ROOT = P.ROOT
 
 DIRS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 POP_TICKS = (30, 60, 100, 200, 500)

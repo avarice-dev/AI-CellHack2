@@ -1,31 +1,34 @@
 # One python_test per test file.  The tests find the repository from their own location, so every file
 # they read must be in their link tree at its repository path: that is what the deps provide.
+# Each test also gets coverage, for the runner's --collect-coverage.
+
+COV = "//third-party/python:coverage"
 
 python_test(
     name = "test_check_cells",
     srcs = ["test_check_cells.py"],
-    deps = ["//cells:cells"],
+    deps = ["//cells:cells", COV],
 )
 
 python_test(
     name = "test_fresh_clone",
     srcs = ["test_fresh_clone.py"],
-    deps = ["//tools/replay:replay"],
+    deps = [":replay_tools_tree", "//tools/replay:replay", COV],
 )
 
 python_test(
     name = "test_pull_script",
     srcs = ["test_pull_script.py"],
-    deps = ["//tools/replay:replay"],
+    deps = ["//tools/replay:replay", COV],
 )
 
 python_test(
     name = "test_replay_tools",
     srcs = ["test_replay_tools.py"],
-    deps = ["//tools/replay:replay"],
+    deps = ["//tools/replay:replay", COV],
 )
 
-# test_review.py imports Tree from test_replay_tools.py.
+# test_review.py imports Tree, and test_fresh_clone.py run_script, from test_replay_tools.py.
 python_library(
     name = "replay_tools_tree",
     srcs = ["test_replay_tools.py"],
@@ -37,5 +40,6 @@ python_test(
     deps = [
         ":replay_tools_tree",
         "//tools/replay:replay",
+        COV,
     ],
 )

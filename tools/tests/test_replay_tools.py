@@ -1,20 +1,27 @@
 """The replay tools (tools/replay/) on a pull of your own: no pull, cell, rival or match list of ours is assumed.
 
-e2e: each test copies tools/replay/ into a temporary tree with the repository layout and runs the real scripts as
-subprocesses with `python -I`.  Only the data is made up (a match list, mine.py output, names.json).
+Integration: each test runs the real scripts in this process (run_script: as __main__, with their argument list),
+so coverage sees them, against a temporary data folder: pulls.ROOT points at a temporary root.  Only the data is
+made up (a match list, mine.py output, names.json).  test_fresh_clone.py keeps the subprocess check that the scripts
+run from a fresh copy with `python -I`.
 Run from the repo root:  python -m unittest discover -s tools/tests
 """
+import contextlib
 import csv
 import gzip
+import io
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPLAY = os.path.join(REPO, 'tools', 'replay')
 TOOLS = ('tab', 'mine', 'valtab', 'actions', 'losses', 'games', 'mine_report', 'birth_order')
 
 
@@ -30,22 +37,50 @@ def fake_matches(cell='Foo', n=4, start=200):
     return dict(utc='2026-01-01T00:00:00Z', source='test', note='test', matches=ms)
 
 
+def run_script(name, args, root):
+    """Run tools/replay/<name>.py as __main__ in this process, with sys.argv = [script] + args, data/ at
+    <root>/data (pulls.ROOT and pulls.DATA patched) and <root> as the working folder.  Returns a CompletedProcess
+    as subprocess.run would: returncode (sys.exit's code; 1 and the message on stderr for sys.exit('...')), stdout,
+    stderr.  An uncaught exception propagates, so the test errors with its traceback."""
+    script = os.path.join(REPLAY, name + '.py')
+    saved = sys.argv, list(sys.path), os.getcwd()
+    sys.path.insert(0, REPLAY)
+    import pulls
+    out, err = io.StringIO(), io.StringIO()
+    code = 0
+    try:
+        with mock.patch.object(pulls, 'ROOT', root), mock.patch.object(pulls, 'DATA', os.path.join(root, 'data')), \
+                mock.patch.dict(os.environ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            os.environ.pop('CH_PULL', None)
+            os.chdir(root)
+            sys.argv = [script] + list(args)
+            try:
+                runpy.run_path(script, run_name='__main__')
+            except SystemExit as e:
+                if e.code is None or isinstance(e.code, int):
+                    code = e.code or 0
+                else:
+                    print(e.code, file=sys.stderr)
+                    code = 1
+    finally:
+        sys.argv = saved[0]
+        sys.path[:] = saved[1]
+        os.chdir(saved[2])
+    return subprocess.CompletedProcess([script] + list(args), code, out.getvalue(), err.getvalue())
+
+
 class Tree(unittest.TestCase):
+    """A temporary root for data/<pull>/; run_tool runs a replay script on it in this process."""
+
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='chrt-')
         self.addCleanup(shutil.rmtree, self.root, True)
-        shutil.copytree(os.path.join(REPO, 'tools', 'replay'), self.path('tools', 'replay'),
-                        ignore=shutil.ignore_patterns('__pycache__'))
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
 
     def run_tool(self, name, *args):
-        env = dict(os.environ)
-        env.pop('CH_PULL', None)
-        env['PYTHONIOENCODING'] = 'utf-8'
-        return subprocess.run([sys.executable, '-I', self.path('tools', 'replay', name + '.py')] + list(args),
-                              cwd=self.root, env=env, capture_output=True, text=True, encoding='utf-8', timeout=120)
+        return run_script(name, args, self.root)
 
     def mining(self, pull, games):
         """mine.py output for games [(id, names, placement)]: pop per tick, end, a small races file."""

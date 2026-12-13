@@ -21,9 +21,9 @@ Runs at below-normal priority on Windows. Single process.
 """
 import ctypes, gzip, json, os, struct, sys, time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulls as P  # noqa: E402
+ROOT = P.ROOT
 PULL = REP = SUM = OUT = None   # set by main() from --pull
 WINDOWS = (500, 1000)          # window 0: t < 500, 1: 500 <= t < 1000, 2: t >= 1000
 

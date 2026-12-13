@@ -3,8 +3,10 @@ tool must stop with a one-line "run a pull first" message, never a traceback or 
 --pull / --cell / --matches arguments of the tab scripts, and LF line endings in the files the tools write.
 
 More tests of tools/replay/ are in test_replay_tools.py.
-e2e: each test copies the real scripts into a temporary tree with the repository layout (the scripts find the data
-folder from their own location) and runs them as a subprocess with `python -I`.  Only the data is made up.
+Integration: most tests run the real scripts in this process (test_replay_tools.run_script, so coverage sees them)
+on a temporary data folder.  FreshCopy keeps the end-to-end check: it copies tools/replay/ into a temporary tree with
+the repository layout (the scripts find the data folder from their own location) and runs two scripts as a
+subprocess with `python -I`.  Only the data is made up.
 Run from the repo root:  python -m unittest discover -s tools/tests
 """
 import json
@@ -15,35 +17,24 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_replay_tools import run_script  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class Tree(unittest.TestCase):
-    """A temporary root with copies of the named scripts at their repository paths."""
+    """A temporary root for data/<pull>/; run_tool runs tools/replay/<script>.py on it in this process."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='chfc-')
         self.addCleanup(shutil.rmtree, self.root, True)
-        shutil.copytree(os.path.join(REPO, 'tools', 'replay'), self.path('tools', 'replay'),
-                        ignore=shutil.ignore_patterns('__pycache__'))
-
-    def copy(self, *rel):
-        for r in rel:
-            dst = os.path.join(self.root, r)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy(os.path.join(REPO, r), dst)
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
 
-    def run_tool(self, rel, *args, pull=None):
-        env = dict(os.environ)
-        env.pop('CH_PULL', None)
-        if pull:
-            env['CH_PULL'] = pull
-        env['PYTHONIOENCODING'] = 'utf-8'
-        return subprocess.run([sys.executable, '-I', self.path(rel)] + list(args), cwd=self.root, env=env,
-                              capture_output=True, text=True, encoding='utf-8', timeout=120)
+    def run_tool(self, rel, *args):
+        return run_script(os.path.splitext(os.path.basename(rel))[0], args, self.root)
 
     def assertPullFirst(self, res, *want):
         self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -106,7 +97,6 @@ class TabArgs(Tree):
         return p
 
     def check_args(self, script, *extra):
-        self.copy(script)
         mf = self.write_matches('lists/mine.json', fake_matches('Foo'))
         res = self.run_tool(script, '--pull', 'pull9', '--cell', 'Foo', '--matches', mf, *extra)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -127,7 +117,6 @@ class TabArgs(Tree):
     def check_mixed(self, script, *extra):
         """A pull of several cells (pull 5): games without --cell are left out of the tables but kept in
         names.json, so mine.py and valtab.py can name every replay of the pull."""
-        self.copy(script)
         data = fake_matches('Foo')
         other = fake_matches('Delta', 1)['matches'][0]
         other['id'] = 300
@@ -160,6 +149,37 @@ class LineEndings(Tree):
         self.assertEqual(res.returncode, 0, res.stderr)
         for f in ('refill.json', 'rest.json'):
             self.assertNotIn(b'\r\n', open(self.path('data', 'pull9', 'mining', f), 'rb').read(), f)
+
+
+
+class FreshCopy(Tree):
+    """End to end: copies of the scripts in a fresh tree, run as `python -I` subprocesses from that tree."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(os.path.join(REPO, 'tools', 'replay'), self.path('tools', 'replay'),
+                        ignore=shutil.ignore_patterns('__pycache__'))
+
+    def run_tool(self, rel, *args):
+        env = dict(os.environ)
+        env.pop('CH_PULL', None)
+        env['PYTHONIOENCODING'] = 'utf-8'
+        return subprocess.run([sys.executable, '-I', self.path(rel)] + list(args), cwd=self.root, env=env,
+                              capture_output=True, text=True, encoding='utf-8', timeout=120)
+
+    def test_valtab_missing_replays(self):
+        res = self.run_tool('tools/replay/valtab.py', '--pull', 'pull9')
+        self.assertPullFirst(res, 'no replays in data/pull9/replays')
+
+    def test_tab_writes_names_json_in_the_copy(self):
+        p = self.path('lists', 'mine.json')
+        os.makedirs(os.path.dirname(p))
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(fake_matches('Foo'), f)
+        res = self.run_tool('tools/replay/tab.py', '--pull', 'pull9', '--cell', 'Foo', '--matches', p)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('Games 4 (ids 200-203); won 2', res.stdout)
+        self.assertNotIn(b'\r\n', open(self.path('data', 'pull9', 'names.json'), 'rb').read())
 
 
 if __name__ == '__main__':
