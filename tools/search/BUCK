@@ -1,7 +1,8 @@
-# The opening search.  opening_search.py also imports sim/engine.py and sim/cells_ref.py at run time
-# (through sys.path); declare them as deps once sim/ has a BUCK file.
+# The opening search.  opening_search.py imports sim/engine.py and sim/cells_ref.py (through sys.path when run as a
+# script; //sim:cells_ref brings both).  Its optional `import experiments` (lower priority) is not a dependency.
 python_library(
     name = "search",
     srcs = ["opening_search.py"],
+    deps = ["//sim:cells_ref"],
     visibility = ["PUBLIC"],
 )

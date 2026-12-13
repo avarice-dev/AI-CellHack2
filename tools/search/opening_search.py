@@ -7,7 +7,11 @@ import os
 import itertools
 from multiprocessing import Pool
 
-ROOT = sys.argv[1]
+# The repository: the first argument when run as a script (see Usage), else found from this file, so the module
+# can be imported (tools/tests/test_opening_search.py).
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if __name__ == '__main__' and len(sys.argv) > 1:
+    ROOT = sys.argv[1]
 sys.path.insert(0, os.path.join(ROOT, 'sim'))
 import engine as E  # noqa: E402
 import cells_ref  # noqa: E402

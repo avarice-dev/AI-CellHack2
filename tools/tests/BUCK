@@ -17,6 +17,12 @@ python_test(
 )
 
 python_test(
+    name = "test_opening_search",
+    srcs = ["test_opening_search.py"],
+    deps = ["//tools/search:search", COV],
+)
+
+python_test(
     name = "test_pull_script",
     srcs = ["test_pull_script.py"],
     deps = ["//tools/replay:replay", COV],
