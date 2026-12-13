@@ -1,0 +1,46 @@
+[cells]
+  root = .
+  prelude = prelude
+  toolchains = toolchains
+  none = none
+
+[cell_aliases]
+  config = prelude
+  ovr_config = prelude
+  fbcode = none
+  fbsource = none
+  fbcode_macros = none
+  buck = none
+
+# Uses a copy of the prelude bundled with the buck2 binary. You can alternatively delete this
+# section and vendor a copy of the prelude to the `prelude` directory of your project.
+[external_cells]
+  prelude = bundled
+
+[parser]
+  target_platform_detector_spec = target:root//...->prelude//platforms:default \
+    target:prelude//...->prelude//platforms:default \
+    target:toolchains//...->prelude//platforms:default
+
+[build]
+  execution_platforms = root//platforms:platforms
+
+# NativeLink, cache only (no remote execution).  The cache addresses are per machine: they live in
+# the git-ignored .buckconfig.local, which Buck2 reads after this file:
+#
+#   [buck2_re_client]
+#     engine_address       = grpc://CACHE_HOST:50051
+#     action_cache_address = grpc://CACHE_HOST:50051
+#     cas_address          = grpc://CACHE_HOST:50051
+#     tls = false
+#
+# Without that file (or with engine_address or default_allow_cache_upload missing) Buck2 builds
+# without the cache and gives no warning.
+[buck2]
+  digest_algorithms = SHA256
+  default_allow_cache_upload = true
+  file_watcher = notify
+
+# Not part of the build: VCS and uv metadata, git-ignored local data and outputs, agent files.
+[project]
+  ignore = .git, .venv, buck-out, data, sim/out, cells/build, worktrees, plans, .beads, .dolt, .gc

@@ -23,3 +23,7 @@ cells/sandbox/
 *.db
 .beads-credential-key
 *.gate.lock*
+
+# Buck2 output and per-machine config (cache addresses)
+buck-out/
+.buckconfig.local
