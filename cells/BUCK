@@ -1,10 +1,14 @@
 # The cells, built and checked in Buck2 the same way cells/check.sh does it (see check_cells.py):
 #
+#   src_<cell>    py_lib    the committed <cell>.asm (calib/<probe>.asm) as a resource: depend on exactly the
+#                           sources you read, so editing one .asm reaches only its own chain and readers
 #   gen_<cell>    genrule   gen_<cell>.py -> <cell>.asm                         (Python)
 #   sync_<cell>   sh_test   the committed cells/<cell>.asm equals gen_<cell>     ("edit generators, not assembly")
 #   emit_<cell>   genrule   check_cells.py emit: the cell's NASM inputs, with docs/cellhack.inc   (Python)
+#                           CELLS_SRC = srcdir_<cell>: a folder holding only that cell's .asm
 #   asm_<cell>    genrule   nasm.sh: assemble.sh in the NASM-only Docker image   (NASM, never on the host)
 #   check_<cell>  sh_test   check_cells.py check on asm_<cell>'s outputs         (Python + Unicorn)
+#                           CELLS_SRC = the cell's .asm plus the sources its check compares it with (CHECK_EXTRA)
 #
 # Calibration probes (calib/*.asm) are hand-written: they get emit, asm and check, not gen or sync.
 # The shelved VEX cells (woe, conceit, endemic) pass check_<cell> with EXPECTED FAILURE in its output.  They
@@ -16,7 +20,6 @@ python_library(
         ["*.py"],
         exclude = ["test_gen_dysphoria.py", "test_check_dysphoria.py"],
     ),
-    resources = glob(["*.asm", "calib/*.asm"]),
     deps = [
         "//docs:cellhack_inc",
         "//sim:sim",
@@ -25,6 +28,7 @@ python_library(
     visibility = ["PUBLIC"],
 )
 
+# The .asm sources are not in :cells (Python only): see src_<cell> below.
 python_binary(
     name = "check_cells",
     main_module = "cells.check_cells",
@@ -52,6 +56,48 @@ GENERATED = {
 CALIB = [f[len("calib/"):-len(".asm")] for f in glob(["calib/*.asm"])]
 
 SHELVED = ["woe", "conceit", "endemic"]
+
+# check_<cell> reads these other cells' sources besides its own (check_cells.py, main() unless noted):
+CHECK_EXTRA = {
+    "contagion": ["scourge"],  # check_contagion: bite / gate-1 source identical to the base cell's
+    "endemic": ["woe"],        # check_contagion (VEX form): same, base is woe
+    "bane2": ["bane"],         # main(), name == 'bane2': gate-1 source identical to bane.asm
+    "bane3": ["bane"],         # main(), name == 'bane3': gate-1 source identical to bane.asm
+}
+
+# cell -> its source path inside the cells folder
+SRC = {name: name + ".asm" for name in GENERATED}
+SRC.update({name: "calib/" + name + ".asm" for name in CALIB})
+
+[
+    python_library(
+        name = "src_" + name,
+        resources = [path],
+    )
+    for name, path in SRC.items()
+]
+
+# srcdir_<cell>: a folder holding only that cell's source, at its cells/-relative path: check_cells.py's CELLS_SRC for
+# emit_<cell>.  checksrc_<cell> adds CHECK_EXTRA's cells, for check_<cell>.
+[
+    genrule(
+        name = "srcdir_" + name,
+        out = "src",
+        srcs = [SRC[name]],
+        cmd = "mkdir -p $OUT/calib && cp $SRCDIR/{0} $OUT/{0}".format(SRC[name]),
+    )
+    for name in SRC
+]
+
+[
+    genrule(
+        name = "checksrc_" + name,
+        out = "src",
+        srcs = [SRC[c] for c in [name] + extra],
+        cmd = "mkdir -p $OUT/calib && " + " && ".join(["cp $SRCDIR/{0} $OUT/{0}".format(SRC[c]) for c in [name] + extra]),
+    )
+    for name, extra in CHECK_EXTRA.items()
+]
 
 [
     genrule(
@@ -84,7 +130,7 @@ SHELVED = ["woe", "conceit", "endemic"]
     genrule(
         name = "emit_" + name,
         out = "units",
-        cmd = "mkdir -p $OUT && CELLS_BUILD=$OUT $(exe :check_cells) emit --only " + name,
+        cmd = "mkdir -p $OUT && CELLS_BUILD=$OUT CELLS_SRC=$(location :srcdir_{}) $(exe :check_cells) emit --only {}".format(name, name),
     )
     for name in list(GENERATED) + CALIB
 ]
@@ -104,7 +150,10 @@ SHELVED = ["woe", "conceit", "endemic"]
         name = "check_" + name,
         test = "check_cell.sh",
         args = ["$(exe :check_cells)", name],
-        env = {"CELLS_BUILD": "$(location :asm_{})".format(name)},
+        env = {
+            "CELLS_BUILD": "$(location :asm_{})".format(name),
+            "CELLS_SRC": "$(location :{}{})".format("checksrc_" if name in CHECK_EXTRA else "srcdir_", name),
+        },
         labels = ["shelved"] if name in SHELVED else [],
     )
     for name in list(GENERATED) + CALIB
@@ -114,7 +163,7 @@ SHELVED = ["woe", "conceit", "endemic"]
 python_binary(
     name = "test_dogma_bin",
     main_module = "cells.test_dogma",
-    deps = [":cells"],
+    deps = [":cells", ":src_dogma"],      # reads cells/dogma.asm next to itself
 )
 
 sh_test(
@@ -127,13 +176,13 @@ sh_test(
 python_test(
     name = "test_gen_dysphoria",
     srcs = ["test_gen_dysphoria.py"],
-    deps = [":cells"],
+    deps = [":cells", ":src_dysphoria"],      # reads cells/dysphoria.asm; check_cells.py finds it next to itself
     env = {"CELLS_BUILD": "$(location :asm_dysphoria)"},
 )
 
 python_test(
     name = "test_check_dysphoria",
     srcs = ["test_check_dysphoria.py"],
-    deps = [":cells"],
+    deps = [":cells", ":src_dysphoria"],      # runs check_cells.py check --only dysphoria, which reads the source
     env = {"CELLS_BUILD": "$(location :asm_dysphoria)"},
 )

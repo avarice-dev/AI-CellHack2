@@ -50,6 +50,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+SRC = os.path.abspath(os.environ['CELLS_SRC']) if os.environ.get('CELLS_SRC') else HERE   # the .asm sources; Buck2 narrows it per target
 BUILD = os.environ.get('CELLS_BUILD') or os.path.join(HERE, 'build')       # Buck2 points it at a target's units
 REPORTS = os.environ.get('CELLS_REPORTS') or os.path.join(ROOT, 'sim', 'out')   # per-cell asm reports (git-ignored)
 INC = os.path.join(ROOT, 'docs', 'cellhack.inc')
@@ -528,9 +529,9 @@ def check_contagion(blob, syms, lst, vex=False):
     def fast(path):
         txt = open(path).read()
         return txt[txt.index('start:'):txt.index('	test		al, al')]
-    if fast(os.path.join(HERE, me + '.asm')) != fast(os.path.join(HERE, base + '.asm')):
+    if fast(os.path.join(SRC, me + '.asm')) != fast(os.path.join(SRC, base + '.asm')):
         fail('%s: bite / gate-1 source differs from %s.asm' % (me, base))
-    gate = fast(os.path.join(HERE, me + '.asm'))
+    gate = fast(os.path.join(SRC, me + '.asm'))
     if 'rdx' in gate:
         fail('contagion: bite / gate-1 path touches the cell memory')
     print('  bite + gate-1 source identical to %s.asm (%d instructions)'
@@ -1995,9 +1996,10 @@ def mutants_dysphoria():
 
 def select_files(only):
     """The cell sources to check: every cells/*.asm and cells/calib/*.asm, or the basenames in `only`."""
-    files = sorted(os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith('.asm'))
-    files += sorted(os.path.join(HERE, 'calib', f) for f in os.listdir(os.path.join(HERE, 'calib'))
-                    if f.endswith('.asm'))
+    files = sorted(os.path.join(SRC, f) for f in os.listdir(SRC) if f.endswith('.asm'))
+    calib = os.path.join(SRC, 'calib')
+    if os.path.isdir(calib):                    # a narrowed CELLS_SRC may hold only generated cells
+        files += sorted(os.path.join(calib, f) for f in os.listdir(calib) if f.endswith('.asm'))
     if only:
         avail = {os.path.splitext(os.path.basename(p))[0] for p in files}
         bad_names = [n for n in only if n not in avail]
@@ -2070,7 +2072,7 @@ def main():
             continue
         blob, syms, lst = res
         name = os.path.splitext(os.path.basename(p))[0]
-        if os.path.dirname(p) == HERE:
+        if os.path.dirname(p) == SRC:
             check_isa(name, open(p).read(), name in VEX_OF)
         kind, vex = VEX_OF.get(name, name), name in VEX_OF
         if name == 'sprint':
@@ -2130,7 +2132,7 @@ def main():
                 txt = open(path).read()
                 a = txt.index('slow:')
                 return txt[txt.index('\n', a):txt.index('\tjz\t\tboxed')]
-            if fast(p) != fast(os.path.join(HERE, 'bane.asm')):
+            if fast(p) != fast(os.path.join(SRC, 'bane.asm')):
                 fail('bane2: gate-1 source differs from bane.asm')
             if syms['kNearLo'] % 16 or syms['kNearHi'] % 16:
                 fail('bane2 kNearLo / kNearHi are not 16-byte aligned')
@@ -2155,7 +2157,7 @@ def main():
                 txt = open(path).read()
                 a = txt.index('slow:')
                 return txt[txt.index('\n', a):txt.index('\tjz\t\tboxed')]
-            if gate1(p) != gate1(os.path.join(HERE, 'bane.asm')):
+            if gate1(p) != gate1(os.path.join(SRC, 'bane.asm')):
                 fail('bane3: gate-1 source differs from bane.asm')
             nw = gen_sprint.N_MASKS
             o = syms['lock2_tbl'] - CODE_BASE

@@ -2,12 +2,15 @@
 # relative imports), so helpers.SIM_DIR and the cells/ paths built from it resolve inside the link tree;
 # the simulator itself is at the top level (//sim:sim, base_module = "").
 #
+# cells/: a test depends on //cells:cells (the Python: it loads cells/*.py by path) only if it loads one, and on
+# //cells:src_<cell> for each cells/<cell>.asm it opens, so editing one .asm reaches only the tests that read it.
+# The lib_test_* libraries import only names and path strings from their test files, so they carry no cells/.
+#
 # needs-data: the test reads the local data/ pulls (pull2..pull5), which are not in the repository.  Leave
 # these out with `buck2 test //sim/... --exclude needs-data`.
 
 COMMON = [
     ":helpers",
-    "//cells:cells",
     "//sim:sim",
     "//third-party/python:coverage",     # for the runner's --collect-coverage
 ]
@@ -43,46 +46,49 @@ python_library(
     deps = COMMON,
 )
 
-# test file -> (test modules it imports, labels)
+# test file -> (test modules it imports, labels, cells it reads).  The last is None when the test touches nothing in
+# cells/; else the cells whose <cell>.asm it opens ([] when it only loads cells/*.py), and it then gets //cells:cells.
 TESTS = {
-    "test_armed_children": ([":lib_test_bane2", ":lib_test_misfortune"], []),
-    "test_bane2": ([], []),
-    "test_bane3": ([":lib_test_bane2"], []),
-    "test_batch": ([], ["needs-data"]),
-    "test_bots": ([], []),
-    "test_cells_ref": ([], []),
-    "test_complacency": ([":lib_test_vex"], []),
-    "test_contagion": ([":lib_test_scourge"], []),
-    "test_conviction": ([":lib_test_bane2"], []),
-    "test_covetous": ([], []),
-    "test_dysphoria": ([], []),
-    "test_dysphoria_bench": ([], []),
-    "test_engine_ext": ([], []),
-    "test_experiments": ([], []),
-    "test_generic_pulls": ([], []),
-    "test_misfortune": ([":lib_test_bane2"], []),
-    "test_misfortune2": ([":lib_test_bane2", ":lib_test_misfortune"], []),
-    "test_misfortune_runner": ([], []),
-    "test_penalty": ([":lib_test_bane2"], []),
-    "test_races": ([], []),
-    "test_reference_data": ([], ["needs-data"]),
-    "test_rivals": ([], []),
-    "test_rules": ([], []),
-    "test_run": ([], []),
-    "test_schism": ([":lib_test_vex"], []),
-    "test_scourge": ([], []),
-    "test_treadmill": ([], []),
-    "test_validate": ([], []),
-    "test_vex": ([], []),
-    "test_vex_emu": ([], []),
+    "test_armed_children": ([":lib_test_bane2", ":lib_test_misfortune"], [], None),
+    "test_bane2": ([], [], ["bane2", "bane"]),
+    "test_bane3": ([":lib_test_bane2"], [], ["bane3", "bane"]),
+    "test_batch": ([], ["needs-data"], None),
+    "test_bots": ([], [], None),
+    "test_cells_ref": ([], [], []),
+    "test_complacency": ([":lib_test_vex"], [], ["complacency", "scourge"]),
+    "test_contagion": ([":lib_test_scourge"], [], []),
+    "test_conviction": ([":lib_test_bane2"], [], ["conviction"]),
+    "test_covetous": ([], [], []),
+    "test_dysphoria": ([], [], None),
+    "test_dysphoria_bench": ([], [], None),
+    "test_engine_ext": ([], [], None),
+    "test_experiments": ([], [], None),
+    "test_generic_pulls": ([], [], None),
+    "test_misfortune": ([":lib_test_bane2"], [], None),
+    "test_misfortune2": ([":lib_test_bane2", ":lib_test_misfortune"], [], None),
+    "test_misfortune_runner": ([], [], None),
+    "test_penalty": ([":lib_test_bane2"], [], ["penalty"]),
+    "test_races": ([], [], None),
+    "test_reference_data": ([], ["needs-data"], None),
+    "test_rivals": ([], [], None),
+    "test_rules": ([], [], None),
+    "test_run": ([], [], None),
+    "test_schism": ([":lib_test_vex"], [], ["schism", "complacency"]),
+    "test_scourge": ([], [], []),
+    "test_treadmill": ([], [], None),
+    "test_validate": ([], [], None),
+    "test_vex": ([], [], ["woe", "conceit", "endemic"]),
+    "test_vex_emu": ([], [], []),
 }
 
 [
     python_test(
         name = name,
         srcs = [name + ".py"],
-        deps = COMMON + extra,
+        deps = COMMON + extra + (
+            [] if cells == None else ["//cells:cells"] + ["//cells:src_" + c for c in cells]
+        ),
         labels = labels,
     )
-    for name, (extra, labels) in TESTS.items()
+    for name, (extra, labels, cells) in TESTS.items()
 ]
