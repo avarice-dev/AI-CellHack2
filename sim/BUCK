@@ -1,0 +1,8 @@
+# The simulator.  base_module = "" puts every module at the top level, as running from sim/ does, so
+# bare imports (import engine, import cells_ref) work in any target and in any import order.
+python_library(
+    name = "sim",
+    srcs = glob(["*.py"]),
+    base_module = "",
+    visibility = ["PUBLIC"],
+)

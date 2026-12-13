@@ -1,0 +1,87 @@
+# One python_test per test file.  The tests stay at their repository path (sim/tests, a package: they use
+# relative imports), so helpers.SIM_DIR and the cells/ paths built from it resolve inside the link tree;
+# the simulator itself is at the top level (//sim:sim, base_module = "").
+#
+# needs-data: the test reads the local data/ pulls (pull2..pull5), which are not in the repository.  Leave
+# these out with `buck2 test //sim/... --exclude needs-data`.
+
+COMMON = [
+    ":helpers",
+    "//cells:cells",
+    "//sim:sim",
+]
+
+# Test modules that other test modules import (from .test_bane2 import View, ...).
+python_library(
+    name = "helpers",
+    srcs = ["__init__.py", "helpers.py"],
+    deps = ["//sim:sim"],
+)
+
+python_library(
+    name = "lib_test_bane2",
+    srcs = ["test_bane2.py"],
+    deps = COMMON,
+)
+
+python_library(
+    name = "lib_test_misfortune",
+    srcs = ["test_misfortune.py"],
+    deps = COMMON + [":lib_test_bane2"],
+)
+
+python_library(
+    name = "lib_test_scourge",
+    srcs = ["test_scourge.py"],
+    deps = COMMON,
+)
+
+python_library(
+    name = "lib_test_vex",
+    srcs = ["test_vex.py"],
+    deps = COMMON,
+)
+
+# test file -> (test modules it imports, labels)
+TESTS = {
+    "test_armed_children": ([":lib_test_bane2", ":lib_test_misfortune"], []),
+    "test_bane2": ([], []),
+    "test_bane3": ([":lib_test_bane2"], []),
+    "test_batch": ([], ["needs-data"]),
+    "test_bots": ([], []),
+    "test_cells_ref": ([], []),
+    "test_complacency": ([":lib_test_vex"], []),
+    "test_contagion": ([":lib_test_scourge"], []),
+    "test_conviction": ([":lib_test_bane2"], []),
+    "test_covetous": ([], []),
+    "test_dysphoria": ([], []),
+    "test_dysphoria_bench": ([], []),
+    "test_engine_ext": ([], []),
+    "test_experiments": ([], []),
+    "test_generic_pulls": ([], []),
+    "test_misfortune": ([":lib_test_bane2"], []),
+    "test_misfortune2": ([":lib_test_bane2", ":lib_test_misfortune"], []),
+    "test_misfortune_runner": ([], []),
+    "test_penalty": ([":lib_test_bane2"], []),
+    "test_races": ([], []),
+    "test_reference_data": ([], ["needs-data"]),
+    "test_rivals": ([], []),
+    "test_rules": ([], []),
+    "test_run": ([], []),
+    "test_schism": ([":lib_test_vex"], []),
+    "test_scourge": ([], []),
+    "test_treadmill": ([], []),
+    "test_validate": ([], []),
+    "test_vex": ([], []),
+    "test_vex_emu": ([], []),
+}
+
+[
+    python_test(
+        name = name,
+        srcs = [name + ".py"],
+        deps = COMMON + extra,
+        labels = labels,
+    )
+    for name, (extra, labels) in TESTS.items()
+]

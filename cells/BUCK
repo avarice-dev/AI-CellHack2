@@ -1,7 +1,10 @@
-# The cell checker.  Only check_cells.py for now, which tools/tests/test_check_cells.py needs; the
-# generators, cells and the checker's other imports get targets when cells/ moves to Buck2.
+# The cell generators, the checker and the committed cells (cells/*.asm, as resources at their
+# repository paths, which sim/tests reads).  The modules import each other by bare name after putting
+# this folder on sys.path, as they do when run from the repository.
 python_library(
-    name = "check_cells",
-    srcs = ["check_cells.py"],
+    name = "cells",
+    srcs = glob(["*.py"]),
+    resources = glob(["*.asm"]),
+    deps = ["//third-party/python:unicorn"],
     visibility = ["PUBLIC"],
 )

@@ -4,7 +4,7 @@
 python_test(
     name = "test_check_cells",
     srcs = ["test_check_cells.py"],
-    deps = ["//cells:check_cells"],
+    deps = ["//cells:cells"],
 )
 
 python_test(
