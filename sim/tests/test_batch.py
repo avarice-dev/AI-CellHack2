@@ -1,4 +1,5 @@
-"""Tests of batch.py (unattended experiment sets).  Integration: real engine, policies and files in a temp dir."""
+"""Tests of batch.py (unattended experiment sets).  Integration: real engine, policies and files in a temp dir.
+The validate set reads the local data/ pulls: its test is in test_batch_data.py (Buck2 label needs-data)."""
 
 import contextlib
 import io
@@ -23,7 +24,10 @@ class SetsTest(unittest.TestCase):
                     self.assertTrue(callable(policies.get(spec)), spec)
 
 
-class RunTest(unittest.TestCase):
+class RunSetMixin:
+    """run_set(argv): run batch.main into a temp dir; return the summary text and the JSON.  Not a TestCase, so
+    test_batch_data can import it without running RunTest again."""
+
     def run_set(self, argv):
         with tempfile.TemporaryDirectory() as d:
             out = io.StringIO()
@@ -38,6 +42,8 @@ class RunTest(unittest.TestCase):
                 data = json.load(f)
             return text, data
 
+
+class RunTest(RunSetMixin, unittest.TestCase):
     def test_mix_set_writes_summary_and_json(self):
         text, data = self.run_set(['--set', 'smoke', '--seeds', '1-2', '--ticks', '40', '--size', '24',
                                    '--workers', '1'])
@@ -45,13 +51,6 @@ class RunTest(unittest.TestCase):
         for s in ('# Experiment set smoke', 'workers 1', 'pts/gm', 'land t300', 'feeds/bite', 'freeze'):
             self.assertIn(s, text)
         self.assertEqual(len(data['matches']), 2 * len(B.SETS['smoke']['mixes']))
-
-    def test_validate_set_on_two_matches(self):
-        text, data = self.run_set(['--set', 'validate', '--ticks', '30', '--matches', '98844,99388',
-                                   '--workers', '2'])
-        self.assertIn('same winner', text)
-        self.assertLessEqual(len(text.splitlines()), 60)
-        self.assertEqual(len(data['matches']), 2)
 
 
 if __name__ == '__main__':

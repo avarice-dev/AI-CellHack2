@@ -7,7 +7,8 @@
 # The lib_test_* libraries import only names and path strings from their test files, so they carry no cells/.
 #
 # needs-data: the test reads the local data/ pulls (pull2..pull5), which are not in the repository.  Leave
-# these out with `buck2 test //sim/... --exclude needs-data`.
+# these out with `buck2 test //sim/... --exclude needs-data`.  Only test_reference_data and test_batch_data carry
+# it: test_batch's data-free tests stay in test_batch.py, unlabelled.
 
 COMMON = [
     ":helpers",
@@ -25,6 +26,12 @@ python_library(
 python_library(
     name = "lib_test_bane2",
     srcs = ["test_bane2.py"],
+    deps = COMMON,
+)
+
+python_library(
+    name = "lib_test_batch",
+    srcs = ["test_batch.py"],
     deps = COMMON,
 )
 
@@ -52,7 +59,8 @@ TESTS = {
     "test_armed_children": ([":lib_test_bane2", ":lib_test_misfortune"], [], None),
     "test_bane2": ([], [], ["bane2", "bane"]),
     "test_bane3": ([":lib_test_bane2"], [], ["bane3", "bane"]),
-    "test_batch": ([], ["needs-data"], None),
+    "test_batch": ([], [], None),
+    "test_batch_data": ([":lib_test_batch"], ["needs-data"], None),
     "test_bots": ([], [], None),
     "test_cells_ref": ([], [], []),
     "test_complacency": ([":lib_test_vex"], [], ["complacency", "scourge"]),

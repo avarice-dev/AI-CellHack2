@@ -13,6 +13,10 @@
 # Calibration probes (calib/*.asm) are hand-written: they get emit, asm and check, not gen or sync.
 # The shelved VEX cells (woe, conceit, endemic) pass check_<cell> with EXPECTED FAILURE in its output.  They
 # never ship, so their checks are labelled shelved: buck2 test //cells/... --exclude shelved skips them.
+#
+# needs-docker: every test that reads an asm_<cell> output (all check_<cell>, test_dogma, test_gen_dysphoria and
+# test_check_dysphoria) runs NASM in Docker to build it.  On a host without Docker leave them out with
+# buck2 test //cells/... --exclude needs-docker (the sync_<cell> tests still run).
 
 python_library(
     name = "cells",
@@ -155,7 +159,7 @@ SRC.update({name: "calib/" + name + ".asm" for name in CALIB})
             "CELLS_BUILD": "$(location :asm_{})".format(name),
             "CELLS_SRC": "$(location :{}{})".format("checksrc_" if name in CHECK_EXTRA else "srcdir_", name),
         },
-        labels = ["shelved"] if name in SHELVED else [],
+        labels = ["needs-docker"] + (["shelved"] if name in SHELVED else []),
     )
     for name in list(GENERATED) + CALIB
 ]
@@ -172,6 +176,7 @@ sh_test(
     test = ":test_dogma_bin",
     args = ["--mutants"],
     env = {"CELLS_BUILD": "$(location :asm_dogma)"},
+    labels = ["needs-docker"],
 )
 
 python_test(
@@ -179,6 +184,7 @@ python_test(
     srcs = ["test_gen_dysphoria.py"],
     deps = [":cells", ":src_dysphoria"],      # reads cells/dysphoria.asm; check_cells.py finds it next to itself
     env = {"CELLS_BUILD": "$(location :asm_dysphoria)"},
+    labels = ["needs-docker"],
 )
 
 python_test(
@@ -186,4 +192,5 @@ python_test(
     srcs = ["test_check_dysphoria.py"],
     deps = [":cells", ":src_dysphoria"],      # runs check_cells.py check --only dysphoria, which reads the source
     env = {"CELLS_BUILD": "$(location :asm_dysphoria)"},
+    labels = ["needs-docker"],
 )
